@@ -1,7 +1,7 @@
 // PiPJ — valores por defecto y utilidades compartidas (fondo, página y opciones).
 // Se asigna a globalThis para que inyectarlo dos veces no rompa nada.
 
-globalThis.PIPJ_VERSION = '2.0.0';
+globalThis.PIPJ_VERSION = '2.1.0';
 
 globalThis.PIPJ_DEFAULTS = {
   // Atajo dentro de la pestaña (abre / cierra la ventana flotante)
@@ -17,6 +17,9 @@ globalThis.PIPJ_DEFAULTS = {
   atajoTam1: 'Ctrl+Alt+1',
   atajoTam2: 'Ctrl+Alt+2',
   atajoTam3: 'Ctrl+Alt+3',
+  atajoFiltroMas: 'Ctrl+Alt+AvPag',
+  atajoFiltroMenos: 'Ctrl+Alt+RePag',
+  atajoFiltroOnOff: 'Ctrl+Alt+0',
 
   // Tamaños rápidos (% del ancho del área de trabajo del monitor)
   tam1: 25,
@@ -27,7 +30,10 @@ globalThis.PIPJ_DEFAULTS = {
   pausarAlEsconder: false,
   pasoSegundos: 5,
   pasoVolumen: 5,
-  ocultarControlesMs: 2500
+  ocultarControlesMs: 2500,
+
+  // Filtro negro: desenfoque (px) que se añade mientras está activo; 0 = sin desenfoque
+  desenfoqueFiltro: 0
 };
 
 // Acción global -> clave de configuración
@@ -40,7 +46,10 @@ globalThis.PIPJ_ATAJOS_GLOBALES = {
   playPausa: 'atajoPlayPausa',
   tam1: 'atajoTam1',
   tam2: 'atajoTam2',
-  tam3: 'atajoTam3'
+  tam3: 'atajoTam3',
+  filtroMas: 'atajoFiltroMas',
+  filtroMenos: 'atajoFiltroMenos',
+  filtroOnOff: 'atajoFiltroOnOff'
 };
 
 // Nombres de tecla admitidos -> event.code. Debe coincidir con TECLAS de pipj_host.py.

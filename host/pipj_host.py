@@ -21,7 +21,7 @@ import sys
 import threading
 import time
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 DIR = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(DIR, "pipj_host.log")
 
@@ -67,7 +67,7 @@ TECLAS = {
 }
 
 # Acciones que no deben repetirse al mantener pulsada la tecla
-SIN_REPETIR = {"esconder", "tam1", "tam2", "tam3", "playPausa"}
+SIN_REPETIR = {"esconder", "tam1", "tam2", "tam3", "playPausa", "filtroOnOff"}
 
 
 def parsear_atajo(texto):

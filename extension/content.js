@@ -10,6 +10,7 @@
   let cfg = { ...D };
   let atajoPestana = null;
   let anchoGuardado = 480;
+  const filtro = { activo: false, nivel: 60 }; // nivel 10–90 %, se recuerda entre ventanas
   let st = null; // estado de la ventana flotante activa en este frame
 
   // ---------- Configuración ----------
@@ -20,11 +21,16 @@
   cargarAtajo();
   try {
     chrome.storage.sync.get(D, (v) => { cfg = { ...D, ...v }; cargarAtajo(); });
-    chrome.storage.local.get({ anchoPip: 480 }, (v) => { anchoGuardado = v.anchoPip; });
+    chrome.storage.local.get({ anchoPip: 480, filtroActivo: false, filtroNivel: 60 }, (v) => {
+      anchoGuardado = v.anchoPip;
+      filtro.activo = !!v.filtroActivo;
+      filtro.nivel = Math.min(90, Math.max(10, Number(v.filtroNivel) || 60));
+    });
     chrome.storage.onChanged.addListener((ch, area) => {
       if (area !== 'sync') return;
       for (const k in ch) cfg[k] = ch[k].newValue ?? D[k];
       cargarAtajo();
+      st?.ui?.refrescar();
     });
   } catch { /* contexto de extensión invalidado */ }
 
@@ -197,6 +203,28 @@
     osd(fmtVel(v.playbackRate));
   }
 
+  function guardarFiltro() {
+    try { chrome.storage.local.set({ filtroActivo: filtro.activo, filtroNivel: filtro.nivel }); } catch {}
+  }
+
+  function cambiarFiltro(delta) {
+    if (st.nativo) return;
+    if (delta > 0) {
+      if (!filtro.activo) { filtro.activo = true; filtro.nivel = 10; } else filtro.nivel = Math.min(90, filtro.nivel + 10);
+    } else if (filtro.activo) {
+      if (filtro.nivel <= 10) filtro.activo = false; else filtro.nivel -= 10;
+    }
+    guardarFiltro();
+    osd(filtro.activo ? `Filtro ${filtro.nivel} %` : 'Filtro desactivado');
+  }
+
+  function alternarFiltro() {
+    if (st.nativo) return;
+    filtro.activo = !filtro.activo;
+    guardarFiltro();
+    osd(filtro.activo ? `Filtro ${filtro.nivel} %` : 'Filtro desactivado');
+  }
+
   function accion(nombre) {
     if (!st) return;
     const v = st.v;
@@ -216,6 +244,9 @@
       case 'velMas': velocidad(+0.25); break;
       case 'velMenos': velocidad(-0.25); break;
       case 'vel1': velocidad(0, 1); break;
+      case 'filtroMas': cambiarFiltro(+1); break;
+      case 'filtroMenos': cambiarFiltro(-1); break;
+      case 'filtroOnOff': alternarFiltro(); break;
       case 'escondido':
         if (cfg.pausarAlEsconder && !v.paused) { v.pause(); st.pausadoAlEsconder = true; }
         break;
@@ -262,6 +293,7 @@
     adelante: 'M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z',
     vol: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z',
     mudo: 'M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.9-2.9-1.4-1.4-2.9 2.9-2.9-2.9-1.4 1.4 2.9 2.9-2.9 2.9 1.4 1.4 2.9-2.9 2.9 2.9 1.4-1.4z',
+    filtro: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zm0 2v14a7 7 0 0 1 0-14z',
     volver: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.6l-9.8 9.8 1.4 1.4L19 6.4V10h2V3h-7z'
   };
 
@@ -305,6 +337,11 @@
     };
     const texto = (t, css = '') => { const e = h('span', css); e.textContent = t; return e; };
 
+    // Filtro negro (encima del vídeo, debajo de los controles)
+    // (el desenfoque va en una capa aparte: con opacidad, el backdrop-filter se atenuaría también)
+    const capaBlur = h('div', 'position:absolute;inset:0;pointer-events:none;');
+    const capaFiltro = h('div', 'position:absolute;inset:0;background:#000;opacity:0;pointer-events:none;transition:opacity .15s;');
+
     // Capa de clic (play/pausa) y OSD
     const capa = h('div', 'position:absolute;inset:0;');
     capa.addEventListener('click', () => accion('playPausa'), sig);
@@ -338,12 +375,14 @@
     const volLleno = h('div', 'position:absolute;left:0;top:0;bottom:0;width:0;background:#fff;');
     volPista.append(volLleno);
     volWrap.append(volPista);
+    const bFiltro = boton('Filtro negro · clic: activar/desactivar · rueda: más/menos oscuro · D/S/F', () => accion('filtroOnOff'),
+      icono(P.filtro, 18), texto('', 'min-width:0;'));
     const bVel = boton('Velocidad · clic: subir · clic derecho: bajar · rueda: ajustar · 0: 1x', () => accion('velMas'), texto('1x', 'min-width:30px;text-align:center;'));
     const bVolver = boton('Volver a la pestaña (cierra la ventana flotante)', () => accion('volver'), icono(P.volver, 18));
-    fila.append(bAtras, bPlay, bAdelante, tiempo, hueco, bMute, volWrap, bVel, bVolver);
+    fila.append(bAtras, bPlay, bAdelante, tiempo, hueco, bMute, volWrap, bFiltro, bVel, bVolver);
     barra.append(progWrap, fila);
 
-    d.body.append(capa, cajaOsd, barra);
+    d.body.append(capaBlur, capaFiltro, capa, cajaOsd, barra);
 
     // Arrastre genérico (progreso y volumen)
     const arrastre = (zona, alMover) => {
@@ -391,6 +430,7 @@
       tip.style.display = 'block';
     }, sig);
 
+    bFiltro.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); accion(e.deltaY < 0 ? 'filtroMas' : 'filtroMenos'); mostrar(); }, { ...sig, passive: false });
     bVel.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); accion('velMenos'); mostrar(); }, sig);
     bVel.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); accion(e.deltaY < 0 ? 'velMas' : 'velMenos'); mostrar(); }, { ...sig, passive: false });
 
@@ -405,6 +445,7 @@
     const TECLAS = {
       ' ': 'playPausa', k: 'playPausa', ArrowLeft: 'atras', j: 'atras', ArrowRight: 'adelante', l: 'adelante',
       ArrowUp: 'volMas', ArrowDown: 'volMenos', m: 'silencio',
+      d: 'filtroMas', s: 'filtroMenos', f: 'filtroOnOff',
       '+': 'velMas', '=': 'velMas', '>': 'velMas', '-': 'velMenos', '<': 'velMenos', '0': 'vel1'
     };
     d.addEventListener('keydown', (e) => {
@@ -442,6 +483,7 @@
       volWrap.style.display = w < 380 ? 'none' : 'flex';
       tiempo.style.display = w < 300 ? 'none' : '';
       bVolver.style.display = w < 250 ? 'none' : 'inline-flex';
+      bFiltro.lastChild.style.display = w < 340 ? 'none' : '';
     };
     pw.addEventListener('resize', adaptar, sig);
 
@@ -466,6 +508,11 @@
       if (ultimoMudo !== mudo) { ultimoMudo = mudo; bMute.replaceChildren(icono(mudo ? P.mudo : P.vol)); }
       volLleno.style.width = `${(v.muted ? 0 : v.volume) * 100}%`;
       bVel.firstChild.textContent = fmtVel(v.playbackRate);
+      const blur = filtro.activo ? Math.min(10, Math.max(0, Number(cfg.desenfoqueFiltro) || 0)) : 0;
+      capaFiltro.style.opacity = filtro.activo ? String(filtro.nivel / 100) : '0';
+      capaBlur.style.backdropFilter = blur ? `blur(${blur}px)` : 'none';
+      bFiltro.lastChild.textContent = filtro.activo ? `${filtro.nivel}%` : '';
+      bFiltro.style.opacity = filtro.activo ? '1' : '.6';
       const paso = String(cfg.pasoSegundos);
       bAtras.lastChild.textContent = paso;
       bAdelante.firstChild.textContent = paso;
@@ -493,7 +540,7 @@
         ac.abort();
         pw.clearTimeout(tOcultar);
         pw.clearTimeout(tOsd);
-        capa.remove(); cajaOsd.remove(); barra.remove();
+        capaBlur.remove(); capaFiltro.remove(); capa.remove(); cajaOsd.remove(); barra.remove();
       }
     };
   }

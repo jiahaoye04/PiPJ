@@ -1,5 +1,22 @@
 # Notas de versión
 
+## 2.1.0 — 14/12/2026 · Filtro negro
+
+### Novedades
+- **Filtro negro ajustable** sobre el vídeo (por debajo de los controles), de 10 % a 90 % en pasos de 10 %, para que desde lejos no se distinga el contenido.
+  - Botón ◐ en la barra: clic activa/desactiva, rueda encima sube/baja. Muestra el nivel cuando está activo.
+  - Teclas en la ventana: `D` más oscuro, `S` menos oscuro, `F` activar/desactivar.
+  - Atajos globales configurables: `Ctrl+Alt+AvPág` / `Ctrl+Alt+RePág` / `Ctrl+Alt+0`.
+  - Subirlo con el filtro apagado lo enciende al 10 %; bajarlo del 10 % lo apaga.
+  - Recuerda estado y nivel entre ventanas.
+- **Desenfoque opcional** (0–10 px, en Opciones), solo mientras el filtro está activo. Va en una capa propia para que la opacidad del filtro no lo atenúe.
+
+### Notas técnicas
+- El programa de apoyo no cambia de lógica: reenvía los nuevos atajos como cualquier otro. `filtroOnOff` no se repite al mantener la tecla.
+- El filtro no se aplica en el PiP nativo (vídeos incrustados de otro dominio).
+
+---
+
 ## 2.0.0 — 14/12/2026 · PiPControl pasa a ser PiPJ
 
 Reescritura completa. PiPControl controlaba desde fuera la ventana PiP nativa de Chrome; PiPJ crea su propia ventana flotante (Document Picture-in-Picture) y mantiene los atajos globales a través de un programa de apoyo.

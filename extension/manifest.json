@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "PiPJ",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Saca el vídeo que estás viendo a una ventana flotante siempre delante, con controles cómodos y atajos globales.",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAj8qfCVuRgbyzpfmApkXVMERsJvMUvI3SNq0j9VsgIBDF2BXSM8O8/rM6YlTobJEoG8DQsvga3I0K8t4SaPxQ7MVtf6wEpaHg/TYHoCpTTAmcM3VHv76zkqNjZ6HksSJ2fOlISBkqbUV2k1vyXO7Mi02s8QXbZaN6koYcXsiH9EQwzoMUYxPNwPVKKPv4B26Ibau5UBkL/7jwMTr0g2rntX4IpiHeCeofu0o9u9sSO7d0w60oG06xvasb+OjzRrmivZoDE2+9PJFt00w3U2EUKGKerx+/IsPeYDMo9IMOA/zaTlvaTd4bTAM248LyTCXDTHDGLZ8AscaNjf6k55kDZwIDAQAB",
   "minimum_chrome_version": "116",

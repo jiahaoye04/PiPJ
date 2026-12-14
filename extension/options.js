@@ -13,7 +13,10 @@ const ATAJOS = [
   ['atajoPlayPausa', 'Play / pausa', 'global'],
   ['atajoTam1', 'Tamaño rápido 1', 'global'],
   ['atajoTam2', 'Tamaño rápido 2', 'global'],
-  ['atajoTam3', 'Tamaño rápido 3', 'global']
+  ['atajoTam3', 'Tamaño rápido 3', 'global'],
+  ['atajoFiltroMas', 'Filtro negro: más oscuro', 'global'],
+  ['atajoFiltroMenos', 'Filtro negro: menos oscuro', 'global'],
+  ['atajoFiltroOnOff', 'Filtro negro: activar / desactivar', 'global']
 ];
 
 const AJUSTES = [
@@ -23,7 +26,8 @@ const AJUSTES = [
   ['tam1', 'Tamaño rápido 1 (% del ancho de pantalla)', 'num', 10, 90],
   ['tam2', 'Tamaño rápido 2 (% del ancho de pantalla)', 'num', 10, 90],
   ['tam3', 'Tamaño rápido 3 (% del ancho de pantalla)', 'num', 10, 90],
-  ['ocultarControlesMs', 'Ocultar controles tras (ms sin mover el ratón)', 'num', 500, 10000]
+  ['ocultarControlesMs', 'Ocultar controles tras (ms sin mover el ratón)', 'num', 500, 10000],
+  ['desenfoqueFiltro', 'Desenfoque con el filtro negro (px, 0 = sin desenfoque)', 'num', 0, 10]
 ];
 
 const ACCION_DE_CLAVE = Object.fromEntries(Object.entries(globalThis.PIPJ_ATAJOS_GLOBALES).map(([a, c]) => [c, a]));
