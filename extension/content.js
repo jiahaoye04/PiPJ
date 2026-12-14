@@ -1,0 +1,500 @@
+// PiPJ — página: saca el <video> a una ventana Document Picture-in-Picture con controles propios.
+
+(() => {
+  'use strict';
+  if (globalThis.__pipjCargado) return;
+  globalThis.__pipjCargado = true;
+
+  const D = globalThis.PIPJ_DEFAULTS;
+  const ES_TOP = window.top === window;
+  let cfg = { ...D };
+  let atajoPestana = null;
+  let anchoGuardado = 480;
+  let st = null; // estado de la ventana flotante activa en este frame
+
+  // ---------- Configuración ----------
+
+  const cargarAtajo = () => {
+    try { atajoPestana = globalThis.pipjParsearAtajo(cfg.atajoPestana); } catch { atajoPestana = null; }
+  };
+  cargarAtajo();
+  try {
+    chrome.storage.sync.get(D, (v) => { cfg = { ...D, ...v }; cargarAtajo(); });
+    chrome.storage.local.get({ anchoPip: 480 }, (v) => { anchoGuardado = v.anchoPip; });
+    chrome.storage.onChanged.addListener((ch, area) => {
+      if (area !== 'sync') return;
+      for (const k in ch) cfg[k] = ch[k].newValue ?? D[k];
+      cargarAtajo();
+    });
+  } catch { /* contexto de extensión invalidado */ }
+
+  const enviar = (m) => {
+    try { const p = chrome.runtime.sendMessage(m); if (p?.catch) p.catch(() => {}); } catch {}
+  };
+
+  const coincide = (e, a) => !!a && e.ctrlKey === a.ctrl && e.altKey === a.alt &&
+    e.shiftKey === a.shift && e.metaKey === a.meta && a.codes.includes(e.code);
+
+  // ---------- Atajo en la pestaña ----------
+
+  window.addEventListener('keydown', (e) => {
+    if (!e.isTrusted || e.repeat || !coincide(e, atajoPestana)) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    alternar(false);
+  }, true);
+
+  chrome.runtime.onMessage.addListener((m) => {
+    if (m?.cmd === 'alternar') alternar(!!m.desdeIcono);
+    else if (m?.cmd === 'cerrar') cerrar();
+    else if (m?.cmd) accion(m.cmd);
+  });
+
+  // ---------- Elegir vídeo ----------
+
+  function videos(raiz = document, out = []) {
+    for (const v of raiz.querySelectorAll('video')) out.push(v);
+    for (const el of raiz.querySelectorAll('*')) if (el.shadowRoot) videos(el.shadowRoot, out);
+    return out;
+  }
+
+  function elegirVideo() {
+    let mejor = null, puntos = -1;
+    for (const v of videos()) {
+      if (v.readyState === 0 && !v.currentSrc) continue;
+      const r = v.getBoundingClientRect();
+      const area = Math.max(0, r.width) * Math.max(0, r.height);
+      const sonando = !v.paused && !v.ended;
+      if (area < 2000 && !sonando) continue;
+      const p = area + (sonando ? 1e9 : 0);
+      if (p > puntos) { puntos = p; mejor = v; }
+    }
+    return mejor;
+  }
+
+  // ---------- Abrir / cerrar ----------
+
+  async function alternar(desdeIcono) {
+    if (st) return cerrar();
+    const v = elegirVideo();
+    if (!v) {
+      if (ES_TOP) aviso(`No encuentro ningún vídeo en esta página. Si está incrustado, haz clic sobre él y pulsa ${cfg.atajoPestana}.`);
+      return;
+    }
+    if (ES_TOP && 'documentPictureInPicture' in window) {
+      try { return await abrirDoc(v); } catch (e) {
+        if (e?.name === 'NotAllowedError') {
+          if (desdeIcono) botonAbrir(); else aviso('El navegador no ha permitido abrir la ventana flotante.');
+          return;
+        }
+      }
+    }
+    if (document.pictureInPictureEnabled && !v.disablePictureInPicture) {
+      try { return await abrirNativo(v); } catch (e) {
+        if (e?.name === 'NotAllowedError' && desdeIcono) return botonAbrir();
+      }
+    }
+    aviso('Este navegador o esta página no permite sacar el vídeo a una ventana flotante.' +
+      (/firefox/i.test(navigator.userAgent) ? ' En Firefox, usa su botón de imagen en imagen.' : ''));
+  }
+
+  function cerrar() {
+    if (!st) return;
+    if (st.nativo) { document.exitPictureInPicture().catch(() => {}); return; }
+    st.pw.close();
+  }
+
+  const rectDe = (w) => {
+    const k = w.devicePixelRatio || 1;
+    return { x: Math.round(w.screenX * k), y: Math.round(w.screenY * k), w: Math.round(w.outerWidth * k), h: Math.round(w.outerHeight * k) };
+  };
+
+  async function abrirDoc(v) {
+    const r = v.getBoundingClientRect();
+    const ratio = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight
+      : (r.width && r.height ? r.width / r.height : 16 / 9);
+    const ancho = Math.max(240, Math.round(anchoGuardado || 480));
+    const pw = await documentPictureInPicture.requestWindow({ width: ancho, height: Math.round(ancho / ratio) });
+
+    const sonando = !v.paused;
+    const marca = document.createComment('pipj');
+    v.parentNode.insertBefore(marca, v);
+    st = {
+      v, pw, marca, nativo: false, pausadoAlEsconder: false,
+      estilo: v.hasAttribute('style') ? v.style.cssText : null,
+      controles: v.controls
+    };
+
+    const d = pw.document;
+    d.title = 'PiPJ';
+    d.documentElement.style.cssText = 'background:#000;';
+    d.body.style.cssText = 'margin:0;width:100vw;height:100vh;overflow:hidden;background:#000;position:relative;user-select:none;-webkit-user-select:none;';
+    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;object-fit:contain;background:#000;transform:none;';
+    v.controls = false;
+    d.body.append(v);
+    if (sonando && v.paused) v.play().catch(() => {});
+
+    st.ui = montarUI(st);
+
+    pw.addEventListener('pagehide', restaurar, { once: true });
+    let tRes = null;
+    pw.addEventListener('resize', () => {
+      pw.clearTimeout(tRes);
+      tRes = pw.setTimeout(() => {
+        anchoGuardado = pw.innerWidth;
+        try { chrome.storage.local.set({ anchoPip: pw.innerWidth }); } catch {}
+        enviar({ tipo: 'pip-rect', rect: rectDe(pw) });
+      }, 400);
+    });
+    pw.setTimeout(() => enviar({ tipo: 'pip-abierto', rect: rectDe(pw), nativo: false }), 250);
+  }
+
+  function restaurar() {
+    if (!st || st.nativo) return;
+    const { v, marca } = st;
+    const sonando = !v.paused;
+    st.ui?.destruir();
+    if (marca.parentNode) marca.parentNode.insertBefore(v, marca);
+    marca.remove();
+    if (st.estilo == null) v.removeAttribute('style'); else v.style.cssText = st.estilo;
+    v.controls = st.controles;
+    st = null;
+    if (sonando && v.paused && v.isConnected) v.play().catch(() => {});
+    enviar({ tipo: 'pip-cerrado' });
+  }
+
+  async function abrirNativo(v) {
+    await v.requestPictureInPicture();
+    st = { v, nativo: true, pausadoAlEsconder: false };
+    v.addEventListener('leavepictureinpicture', () => { st = null; enviar({ tipo: 'pip-cerrado' }); }, { once: true });
+    enviar({ tipo: 'pip-abierto', rect: null, nativo: true });
+  }
+
+  // ---------- Acciones (UI, teclado y atajos globales) ----------
+
+  const osd = (t) => st?.ui?.osd(t);
+  const fmtVel = (r) => `${+r.toFixed(2)}x`;
+
+  function saltar(s) {
+    const v = st.v;
+    const sk = v.seekable;
+    if (!sk || sk.length === 0) return osd('No se puede saltar');
+    const ini = sk.start(0), fin = sk.end(sk.length - 1);
+    v.currentTime = Math.min(fin, Math.max(ini, v.currentTime + s));
+    osd(`${s > 0 ? '+' : '−'}${Math.abs(s)} s`);
+  }
+
+  function volumen(delta) {
+    const v = st.v;
+    v.muted = false;
+    v.volume = Math.min(1, Math.max(0, Math.round((v.volume + delta) * 100) / 100));
+    osd(`Vol ${Math.round(v.volume * 100)} %`);
+  }
+
+  function velocidad(delta, fija) {
+    const v = st.v;
+    v.playbackRate = fija ?? Math.min(3, Math.max(0.25, Math.round((v.playbackRate + delta) * 100) / 100));
+    osd(fmtVel(v.playbackRate));
+  }
+
+  function accion(nombre) {
+    if (!st) return;
+    const v = st.v;
+    switch (nombre) {
+      case 'playPausa':
+        if (v.paused) v.play().catch(() => {}); else v.pause();
+        osd(v.paused ? 'Pausa' : 'Reproduciendo');
+        break;
+      case 'atras': saltar(-cfg.pasoSegundos); break;
+      case 'adelante': saltar(+cfg.pasoSegundos); break;
+      case 'volMas': volumen(+cfg.pasoVolumen / 100); break;
+      case 'volMenos': volumen(-cfg.pasoVolumen / 100); break;
+      case 'silencio':
+        v.muted = !v.muted;
+        osd(v.muted ? 'Silencio' : `Vol ${Math.round(v.volume * 100)} %`);
+        break;
+      case 'velMas': velocidad(+0.25); break;
+      case 'velMenos': velocidad(-0.25); break;
+      case 'vel1': velocidad(0, 1); break;
+      case 'escondido':
+        if (cfg.pausarAlEsconder && !v.paused) { v.pause(); st.pausadoAlEsconder = true; }
+        break;
+      case 'mostrado':
+        if (st.pausadoAlEsconder) { st.pausadoAlEsconder = false; v.play().catch(() => {}); }
+        break;
+      case 'volver':
+        enviar({ tipo: 'volver' });
+        cerrar();
+        break;
+    }
+    st?.ui?.refrescar();
+  }
+
+  // ---------- Avisos en la página ----------
+
+  function pastilla(css) {
+    const e = document.createElement('div');
+    e.style.cssText = 'position:fixed;top:16px;right:16px;z-index:2147483647;max-width:360px;padding:10px 14px;border-radius:10px;' +
+      'background:rgba(20,22,28,.94);color:#fff;font:500 13px/1.4 system-ui,"Segoe UI",sans-serif;box-shadow:0 6px 24px rgba(0,0,0,.35);' + css;
+    (document.body || document.documentElement).append(e);
+    return e;
+  }
+
+  function aviso(texto) {
+    const e = pastilla('');
+    e.textContent = 'PiPJ · ' + texto;
+    setTimeout(() => e.remove(), 4500);
+  }
+
+  function botonAbrir() {
+    const e = pastilla('cursor:pointer;border:1px solid #5b9cff;');
+    e.textContent = 'PiPJ · Haz clic aquí para abrir la ventana flotante';
+    e.addEventListener('click', () => { e.remove(); alternar(false); }, { once: true });
+    setTimeout(() => e.remove(), 8000);
+  }
+
+  // ---------- Interfaz de la ventana flotante ----------
+
+  const P = {
+    play: 'M8 5v14l11-7z',
+    pausa: 'M6 5h4v14H6zm8 0h4v14h-4z',
+    atras: 'M11 18V6l-8.5 6 8.5 6zm.5-6 8.5 6V6l-8.5 6z',
+    adelante: 'M4 18l8.5-6L4 6v12zm9-12v12l8.5-6L13 6z',
+    vol: 'M3 9v6h4l5 5V4L7 9H3zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z',
+    mudo: 'M3 9v6h4l5 5V4L7 9H3zm13.6 3 2.9-2.9-1.4-1.4-2.9 2.9-2.9-2.9-1.4 1.4 2.9 2.9-2.9 2.9 1.4 1.4 2.9-2.9 2.9 2.9 1.4-1.4z',
+    volver: 'M19 19H5V5h7V3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7h-2v7zM14 3v2h3.6l-9.8 9.8 1.4 1.4L19 6.4V10h2V3h-7z'
+  };
+
+  const fmt = (t) => {
+    if (!isFinite(t) || t < 0) t = 0;
+    t = Math.floor(t);
+    const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60), s = t % 60;
+    const ss = String(s).padStart(2, '0');
+    return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+  };
+
+  function montarUI(s) {
+    const { v, pw } = s;
+    const d = pw.document;
+    const ac = new AbortController();
+    const sig = { signal: ac.signal };
+    const FUENTE = 'system-ui,"Segoe UI",sans-serif';
+    const ACENTO = '#5b9cff';
+
+    const h = (tag, css = '') => { const e = d.createElement(tag); if (css) e.style.cssText = css; return e; };
+    const NS = 'http://www.w3.org/2000/svg';
+    const icono = (path, tam = 20) => {
+      const svg = d.createElementNS(NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', tam);
+      svg.setAttribute('height', tam);
+      svg.setAttribute('fill', 'currentColor');
+      const p = d.createElementNS(NS, 'path');
+      p.setAttribute('d', path);
+      svg.append(p);
+      return svg;
+    };
+    const boton = (titulo, alClic, ...hijos) => {
+      const b = h('button', `all:unset;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;gap:1px;min-width:28px;height:28px;padding:0 4px;border-radius:6px;color:#fff;cursor:pointer;font:600 11px ${FUENTE};flex-shrink:0;transition:background .15s;`);
+      b.title = titulo;
+      b.append(...hijos);
+      b.addEventListener('mouseenter', () => { b.style.background = 'rgba(255,255,255,.16)'; }, sig);
+      b.addEventListener('mouseleave', () => { b.style.background = 'transparent'; }, sig);
+      b.addEventListener('click', (e) => { e.stopPropagation(); alClic(e); mostrar(); }, sig);
+      return b;
+    };
+    const texto = (t, css = '') => { const e = h('span', css); e.textContent = t; return e; };
+
+    // Capa de clic (play/pausa) y OSD
+    const capa = h('div', 'position:absolute;inset:0;');
+    capa.addEventListener('click', () => accion('playPausa'), sig);
+
+    const cajaOsd = h('div', `position:absolute;top:12px;left:50%;transform:translateX(-50%);padding:6px 12px;border-radius:8px;background:rgba(0,0,0,.65);color:#fff;font:600 13px ${FUENTE};opacity:0;transition:opacity .2s;pointer-events:none;white-space:nowrap;`);
+    let tOsd = null;
+
+    // Barra inferior
+    const barra = h('div', 'position:absolute;left:0;right:0;bottom:0;padding:22px 8px 6px;background:linear-gradient(rgba(0,0,0,0),rgba(0,0,0,.78));transition:opacity .25s;');
+
+    // Progreso
+    const progWrap = h('div', 'position:relative;height:14px;display:flex;align-items:center;cursor:pointer;margin:0 4px;');
+    const pista = h('div', 'position:relative;width:100%;height:4px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden;transition:height .15s;');
+    const cargado = h('div', 'position:absolute;left:0;top:0;bottom:0;width:0;background:rgba(255,255,255,.3);');
+    const lleno = h('div', `position:absolute;left:0;top:0;bottom:0;width:0;background:${ACENTO};`);
+    const punto = h('div', 'position:absolute;top:50%;left:0;width:12px;height:12px;border-radius:50%;background:#fff;transform:translate(-50%,-50%) scale(0);transition:transform .15s;pointer-events:none;');
+    const tip = h('div', `position:absolute;bottom:18px;left:0;transform:translateX(-50%);padding:2px 6px;border-radius:4px;background:rgba(0,0,0,.8);color:#fff;font:600 11px ${FUENTE};pointer-events:none;display:none;white-space:nowrap;`);
+    pista.append(cargado, lleno);
+    progWrap.append(pista, punto, tip);
+
+    // Fila de botones
+    const fila = h('div', 'display:flex;align-items:center;gap:2px;margin-top:2px;color:#fff;');
+    const bAtras = boton(`Retroceder (←)`, () => accion('atras'), icono(P.atras, 18), texto(''));
+    const bPlay = boton('Play / pausa (espacio)', () => accion('playPausa'), icono(P.pausa));
+    const bAdelante = boton(`Avanzar (→)`, () => accion('adelante'), texto(''), icono(P.adelante, 18));
+    const tiempo = texto('', `color:#fff;font:500 11px ${FUENTE};margin-left:6px;white-space:nowrap;opacity:.9;font-variant-numeric:tabular-nums;`);
+    const hueco = h('div', 'flex:1;');
+    const bMute = boton('Silenciar (M) · rueda: volumen', () => accion('silencio'), icono(P.vol));
+    const volWrap = h('div', 'position:relative;width:64px;height:20px;display:flex;align-items:center;cursor:pointer;margin-right:4px;flex-shrink:0;');
+    const volPista = h('div', 'position:relative;width:100%;height:3px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden;');
+    const volLleno = h('div', 'position:absolute;left:0;top:0;bottom:0;width:0;background:#fff;');
+    volPista.append(volLleno);
+    volWrap.append(volPista);
+    const bVel = boton('Velocidad · clic: subir · clic derecho: bajar · rueda: ajustar · 0: 1x', () => accion('velMas'), texto('1x', 'min-width:30px;text-align:center;'));
+    const bVolver = boton('Volver a la pestaña (cierra la ventana flotante)', () => accion('volver'), icono(P.volver, 18));
+    fila.append(bAtras, bPlay, bAdelante, tiempo, hueco, bMute, volWrap, bVel, bVolver);
+    barra.append(progWrap, fila);
+
+    d.body.append(capa, cajaOsd, barra);
+
+    // Arrastre genérico (progreso y volumen)
+    const arrastre = (zona, alMover) => {
+      let activo = false;
+      zona.addEventListener('pointerdown', (e) => { e.stopPropagation(); activo = true; zona.setPointerCapture(e.pointerId); alMover(e.clientX); mostrar(); }, sig);
+      zona.addEventListener('pointermove', (e) => { if (activo) alMover(e.clientX); }, sig);
+      const fin = () => { activo = false; };
+      zona.addEventListener('pointerup', fin, sig);
+      zona.addEventListener('pointercancel', fin, sig);
+      zona.addEventListener('click', (e) => e.stopPropagation(), sig);
+      return () => activo;
+    };
+
+    const rango = () => {
+      const dur = v.duration, sk = v.seekable;
+      if (isFinite(dur)) return [0, dur];
+      if (sk && sk.length) return [sk.start(0), sk.end(sk.length - 1)];
+      return null;
+    };
+    const fraccion = (zona, x) => {
+      const r = zona.getBoundingClientRect();
+      return Math.min(1, Math.max(0, (x - r.left) / (r.width || 1)));
+    };
+
+    const progArrastrando = arrastre(progWrap, (x) => {
+      const rg = rango();
+      if (!rg) return;
+      v.currentTime = rg[0] + fraccion(pista, x) * (rg[1] - rg[0]);
+      refrescar();
+    });
+    const volArrastrando = arrastre(volWrap, (x) => {
+      v.muted = false;
+      v.volume = Math.round(fraccion(volPista, x) * 100) / 100;
+      refrescar();
+    });
+
+    progWrap.addEventListener('mouseenter', () => { pista.style.height = '6px'; punto.style.transform = 'translate(-50%,-50%) scale(1)'; }, sig);
+    progWrap.addEventListener('mouseleave', () => { pista.style.height = '4px'; punto.style.transform = 'translate(-50%,-50%) scale(0)'; tip.style.display = 'none'; }, sig);
+    progWrap.addEventListener('mousemove', (e) => {
+      const rg = rango();
+      if (!rg) return;
+      const f = fraccion(pista, e.clientX);
+      tip.textContent = isFinite(v.duration) ? fmt(rg[0] + f * (rg[1] - rg[0])) : `−${fmt((1 - f) * (rg[1] - rg[0]))}`;
+      tip.style.left = `${f * 100}%`;
+      tip.style.display = 'block';
+    }, sig);
+
+    bVel.addEventListener('contextmenu', (e) => { e.preventDefault(); e.stopPropagation(); accion('velMenos'); mostrar(); }, sig);
+    bVel.addEventListener('wheel', (e) => { e.preventDefault(); e.stopPropagation(); accion(e.deltaY < 0 ? 'velMas' : 'velMenos'); mostrar(); }, { ...sig, passive: false });
+
+    // Rueda: volumen
+    d.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      accion(e.deltaY < 0 ? 'volMas' : 'volMenos');
+      mostrar();
+    }, { ...sig, passive: false });
+
+    // Teclado dentro de la ventana flotante
+    const TECLAS = {
+      ' ': 'playPausa', k: 'playPausa', ArrowLeft: 'atras', j: 'atras', ArrowRight: 'adelante', l: 'adelante',
+      ArrowUp: 'volMas', ArrowDown: 'volMenos', m: 'silencio',
+      '+': 'velMas', '=': 'velMas', '>': 'velMas', '-': 'velMenos', '<': 'velMenos', '0': 'vel1'
+    };
+    d.addEventListener('keydown', (e) => {
+      if (coincide(e, atajoPestana)) { e.preventDefault(); cerrar(); return; }
+      if (e.ctrlKey || e.altKey || e.metaKey) return;
+      const tecla = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      const a = TECLAS[tecla];
+      if (!a) return;
+      e.preventDefault();
+      accion(a);
+      mostrar();
+    }, sig);
+
+    // Autoocultar
+    let tOcultar = null, encima = false;
+    const ocultar = () => {
+      if (encima || v.paused || progArrastrando() || volArrastrando()) return;
+      barra.style.opacity = '0';
+      d.body.style.cursor = 'none';
+    };
+    function mostrar() {
+      barra.style.opacity = '1';
+      d.body.style.cursor = '';
+      pw.clearTimeout(tOcultar);
+      tOcultar = pw.setTimeout(ocultar, Number(cfg.ocultarControlesMs) || 2500);
+    }
+    d.addEventListener('mousemove', mostrar, sig);
+    d.documentElement.addEventListener('mouseleave', () => { encima = false; pw.clearTimeout(tOcultar); pw.setTimeout(ocultar, 400); }, sig);
+    barra.addEventListener('mouseenter', () => { encima = true; }, sig);
+    barra.addEventListener('mouseleave', () => { encima = false; mostrar(); }, sig);
+
+    // Adaptar a ventanas estrechas
+    const adaptar = () => {
+      const w = pw.innerWidth;
+      volWrap.style.display = w < 380 ? 'none' : 'flex';
+      tiempo.style.display = w < 300 ? 'none' : '';
+      bVolver.style.display = w < 250 ? 'none' : 'inline-flex';
+    };
+    pw.addEventListener('resize', adaptar, sig);
+
+    // Refresco de estado
+    let ultimoPlay = null, ultimoMudo = null;
+    function refrescar() {
+      const dur = v.duration;
+      const rg = rango();
+      const vivo = dur === Infinity;
+      progWrap.style.display = rg && (!vivo || rg[1] - rg[0] > 30) ? 'flex' : 'none';
+      if (rg && rg[1] > rg[0]) {
+        const f = Math.min(1, Math.max(0, (v.currentTime - rg[0]) / (rg[1] - rg[0])));
+        lleno.style.width = `${f * 100}%`;
+        punto.style.left = `${f * 100}%`;
+      }
+      if (isFinite(dur) && dur > 0 && v.buffered.length) {
+        cargado.style.width = `${Math.min(100, (v.buffered.end(v.buffered.length - 1) / dur) * 100)}%`;
+      }
+      tiempo.textContent = vivo ? '● EN DIRECTO' : isNaN(dur) ? '' : `${fmt(v.currentTime)} / ${fmt(dur)}`;
+      if (ultimoPlay !== v.paused) { ultimoPlay = v.paused; bPlay.replaceChildren(icono(v.paused ? P.play : P.pausa)); }
+      const mudo = v.muted || v.volume === 0;
+      if (ultimoMudo !== mudo) { ultimoMudo = mudo; bMute.replaceChildren(icono(mudo ? P.mudo : P.vol)); }
+      volLleno.style.width = `${(v.muted ? 0 : v.volume) * 100}%`;
+      bVel.firstChild.textContent = fmtVel(v.playbackRate);
+      const paso = String(cfg.pasoSegundos);
+      bAtras.lastChild.textContent = paso;
+      bAdelante.firstChild.textContent = paso;
+    }
+    for (const ev of ['timeupdate', 'progress', 'volumechange', 'ratechange', 'play', 'pause', 'durationchange', 'loadedmetadata', 'seeked']) {
+      v.addEventListener(ev, refrescar, sig);
+    }
+    v.addEventListener('pause', mostrar, sig);
+
+    function osdTexto(t) {
+      cajaOsd.textContent = t;
+      cajaOsd.style.opacity = '1';
+      pw.clearTimeout(tOsd);
+      tOsd = pw.setTimeout(() => { cajaOsd.style.opacity = '0'; }, 900);
+    }
+
+    adaptar();
+    refrescar();
+    mostrar();
+
+    return {
+      osd: osdTexto,
+      refrescar,
+      destruir() {
+        ac.abort();
+        pw.clearTimeout(tOcultar);
+        pw.clearTimeout(tOsd);
+        capa.remove(); cajaOsd.remove(); barra.remove();
+      }
+    };
+  }
+})();

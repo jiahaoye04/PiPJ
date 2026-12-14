@@ -1,0 +1,9 @@
+{
+  "name": "com.jiahao.pipj",
+  "description": "PiPJ - programa de apoyo (atajos globales y esconder la ventana flotante)",
+  "path": "pipj_host.bat",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://nejmfolginmfjphcecllkkfokcdbcfbg/"
+  ]
+}

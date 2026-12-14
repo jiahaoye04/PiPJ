@@ -1,0 +1,58 @@
+{
+  "manifest_version": 3,
+  "name": "PiPJ",
+  "version": "2.0.0",
+  "description": "Saca el vídeo que estás viendo a una ventana flotante siempre delante, con controles cómodos y atajos globales.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAj8qfCVuRgbyzpfmApkXVMERsJvMUvI3SNq0j9VsgIBDF2BXSM8O8/rM6YlTobJEoG8DQsvga3I0K8t4SaPxQ7MVtf6wEpaHg/TYHoCpTTAmcM3VHv76zkqNjZ6HksSJ2fOlISBkqbUV2k1vyXO7Mi02s8QXbZaN6koYcXsiH9EQwzoMUYxPNwPVKKPv4B26Ibau5UBkL/7jwMTr0g2rntX4IpiHeCeofu0o9u9sSO7d0w60oG06xvasb+OjzRrmivZoDE2+9PJFt00w3U2EUKGKerx+/IsPeYDMo9IMOA/zaTlvaTd4bTAM248LyTCXDTHDGLZ8AscaNjf6k55kDZwIDAQAB",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "action": {
+    "default_title": "PiPJ: abrir / cerrar la ventana flotante (Alt+P)",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js",
+    "scripts": [
+      "defaults.js",
+      "background.js"
+    ]
+  },
+  "permissions": [
+    "storage",
+    "nativeMessaging",
+    "scripting",
+    "alarms"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "defaults.js",
+        "content.js"
+      ],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_start"
+    }
+  ],
+  "options_page": "options.html",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "pipj@jiahaoye04",
+      "strict_min_version": "121.0"
+    }
+  }
+}

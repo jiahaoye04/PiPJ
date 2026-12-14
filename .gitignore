@@ -1,0 +1,4 @@
+host/pipj_host.bat
+host/*.log
+host/*.log.1
+__pycache__/
