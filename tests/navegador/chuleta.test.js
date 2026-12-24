@@ -111,9 +111,13 @@ prueba('sin programa de apoyo: encima junto al borde; al lado si cabe', {}, asyn
   m = await enteroYcentrado(e, 'al lado sin programa de apoyo');
   mismoSitio(sitio(corrida), sitio(m), 'el vídeo no se mueve');
   assert.ok(cerca(m.dentro.w, corrida.dentro.w + 240));
-  await e.ventana.keyboard.press('h');
-  await espera(900);
-  assert.deepEqual((await medidas(e)).fuera, corrida.fuera);
+  // Varias veces: el redondeo del navegador en pantallas escaladas no se acumula
+  for (let i = 0; i < 7; i++) {
+    await e.ventana.keyboard.press('h');
+    await espera(700);
+  }
+  assert.equal(await panel(e), null);
+  mismoSitio(sitio(corrida), sitio(await medidas(e)), 'como estaba tras abrirla y cerrarla cuatro veces');
 });
 
 prueba('con el programa de apoyo de la 2.1: encima, con bandas y sin errores', { apoyo: true, antiguo: '1', skip: WINDOWS }, async (e) => {
