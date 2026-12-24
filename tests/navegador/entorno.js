@@ -54,6 +54,14 @@ function servidor() {
   return new Promise((ok) => srv.listen(0, '127.0.0.1', () => ok(srv)));
 }
 
+/** Mata solo el navegador de esta prueba: el que usa su carpeta de perfil temporal. */
+function matar(perfil) {
+  if (WINDOWS) {
+    spawnSync('powershell', ['-NoProfile', '-Command',
+      `Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | Where-Object { $_.CommandLine -like '*${path.basename(perfil)}*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }`]);
+  } else spawnSync('pkill', ['-9', '-f', perfil]);
+}
+
 /** Abre el navegador con PiPJ y la página de pruebas. */
 async function preparar({ apoyo = false, ocupado = '', antiguo = '', video = 'horizontal', args = [], local = {}, sync = {} } = {}) {
   const srv = await servidor();
@@ -88,7 +96,12 @@ async function preparar({ apoyo = false, ocupado = '', antiguo = '', video = 'ho
     return r.result.value;
   };
   e.cerrarTodo = async () => {
-    await ctx.close().catch(() => {});
+    // Si la página se ha quedado bloqueada, cerrar por las buenas no termina nunca
+    const cerrado = await Promise.race([ctx.close().then(() => true, () => true), espera(15000)]);
+    if (!cerrado) {
+      console.error('El navegador no se cerraba: se ha cortado por las malas.');
+      matar(perfil);
+    }
     srv.closeAllConnections();
     srv.close();
     if (apoyo) quitarApoyo();

@@ -19,7 +19,7 @@ concurrency:
 jobs:
   windows:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -47,6 +47,7 @@ jobs:
           [System.Windows.Forms.Screen]::PrimaryScreen
 
       - name: Navegador
+        timeout-minutes: 15
         working-directory: tests/navegador
         env:
           PIPJ_CAPTURAS: capturas
@@ -54,7 +55,8 @@ jobs:
 
       # Con la escala de verdad, no con un parámetro del navegador
       - name: Navegador, con la pantalla al 150 %
-        if: always()
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
         working-directory: tests/navegador
         env:
           PIPJ_CAPTURAS: capturas/150
