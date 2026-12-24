@@ -1,5 +1,33 @@
 # Notas de versión
 
+## 2.2.0 — 24/12/2026 · Sin cortes
+
+### Novedades
+- **La ventana toma la forma de cada vídeo.** Si el siguiente es vertical, la ventana se pone vertical. Conserva el área del último tamaño que elegiste y no se mueve de su esquina. Lo hace el programa de apoyo; sin él, el vídeo se ve entero y con bandas negras.
+- **Chuleta de teclas**: `H`, `?` o el botón **?** de la barra. Se abre al lado del vídeo, sin taparlo ni cambiarlo de tamaño, y enseña los atajos que tengas puestos en Opciones. Si el programa de apoyo no está conectado o un atajo está ocupado, lo dice.
+- **Si la web cambia de reproductor**, la ventana sigue al nuevo sin cerrarse. Ni los anuncios cortos ni las miniaturas que se reproducen solas se la llevan.
+- **Logo propio**: la tele.
+
+### Cambios
+- ⚠️ Los tamaños rápidos usan la proporción del vídeo, sin contar el marco: ya no dejan bandas. El porcentaje es el del **lado largo**, así que con un vídeo vertical cuenta el alto de la ventana.
+- La velocidad y el volumen elegidos en la ventana siguen igual en el siguiente vídeo, aunque la web los reponga.
+- Se recuerda el área del vídeo en vez del ancho de la ventana. El tamaño que tuvieras se conserva.
+- Nombres de acciones más cortos en Opciones, iguales a los de la chuleta.
+
+### Correcciones
+- **El siguiente vídeo ya no sale cortado** ni deja de seguir a la ventana: PiPJ no depende del estilo que la web escriba en su vídeo.
+- Al cerrar, el vídeo vuelve con el estilo que la web tenga puesto en ese momento, no con el del primer vídeo.
+- `Alt+P` dentro de la ventana flotante no hacía nada: ahora la cierra.
+- Pulsar `Alt+P` dos veces muy seguidas podía dejar el vídeo a medias entre la página y la ventana.
+- Si la página se recargaba con la ventana abierta, el programa de apoyo seguía creyendo que existía.
+- Si la web tiraba su vídeo con la ventana abierta, al cerrar podía quedar sonando sin verse.
+
+### Notas técnicas
+- Primeras pruebas automáticas: `unittest` para el programa de apoyo y un navegador de verdad con la extensión cargada. Pasan en Windows en cada PR.
+- El porqué de cada decisión está en [`docs/NOTAS_TECNICAS.md`](docs/NOTAS_TECNICAS.md).
+
+---
+
 ## 2.1.0 — 14/12/2026 · Filtro negro
 
 ### Novedades
