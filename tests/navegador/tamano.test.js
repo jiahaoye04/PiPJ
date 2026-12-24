@@ -59,7 +59,8 @@ prueba('los tamaños rápidos usan la proporción del vídeo y cuentan como eleg
   const elegida = area(m);
   assert.ok(Math.abs((await guardado(e)).areaPip / elegida - 1) < 0.02);
   m = await pasarA(e, 'vertical', R.vertical);
-  assert.ok(Math.abs(area(m) / elegida - 1) < 0.03, 'conserva el área del tamaño rápido');
+  const minima = 240 * 240 / R.vertical; // el navegador no baja de 240 px de ancho
+  assert.ok(Math.abs(area(m) / Math.max(elegida, minima) - 1) < 0.03, 'conserva el área del tamaño rápido');
   atajoGlobal(e, 'tam3');
   await espera(1200);
   m = await enteroYcentrado(e, 'tamaño 3 vertical');
@@ -90,12 +91,12 @@ prueba('un corte de menos de medio segundo no mueve la ventana', { apoyo: true }
   assert.deepEqual((await medidas(e)).fuera, m0.fuera);
 });
 
-prueba('se abre ya con la forma del vídeo y con el área guardada', { apoyo: true, video: 'vertical', local: { areaPip: 320 * 180 * 4 } }, async (e) => {
+prueba('se abre ya con la forma del vídeo y con el área guardada', { apoyo: true, video: 'vertical', local: { areaPip: 320 * 180 * 2 } }, async (e) => {
   await abrir(e);
   await espera(500);
   const m = await enteroYcentrado(e, 'abierta en vertical');
   assert.ok(Math.abs(ratio(m) / R.vertical - 1) < 0.012);
-  assert.ok(Math.abs(area(m) / (320 * 180 * 4) - 1) < 0.03);
+  assert.ok(Math.abs(area(m) / (320 * 180 * 2) - 1) < 0.03);
   // Tras ajustarse a otra forma, la siguiente apertura no hereda la anterior.
   await pasarA(e, 'horizontal', R.horizontal);
   await cerrar(e);

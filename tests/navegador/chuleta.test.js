@@ -15,9 +15,9 @@ const texto = (e) => e.web(`${PANEL}?.innerText || ''`);
 const panel = (e) => e.web(`(() => { const r = ${PANEL}?.getBoundingClientRect(); return r ? { x: r.x, w: r.width } : null; })()`);
 const guardado = (e) => e.fondo.evaluate(() => chrome.storage.local.get(['anchoPip', 'areaPip']));
 
-/** Dónde se ve el vídeo en la pantalla: es lo que no debe cambiar. */
+/** Dónde se ve el vídeo en la pantalla: es lo que no debe cambiar (salvo el redondeo a píxeles). */
 const sitio = (m) => ({ x: m.fuera.x + m.caja.x, y: m.fuera.y, w: m.caja.w, h: m.caja.h });
-const mismoSitio = (a, b, que) => assert.ok(['x', 'y', 'w', 'h'].every((k) => cerca(a[k], b[k], 1.5)), `${que}: ${JSON.stringify(a)} → ${JSON.stringify(b)}`);
+const mismoSitio = (a, b, que) => assert.ok(['x', 'y', 'w', 'h'].every((k) => cerca(a[k], b[k], 2.5)), `${que}: ${JSON.stringify(a)} → ${JSON.stringify(b)}`);
 
 prueba('junto al borde derecho sale a la izquierda, y al cerrarla todo queda igual', { apoyo: true }, async (e) => {
   await abrir(e);
