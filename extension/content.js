@@ -352,7 +352,6 @@
     st.chuleta = derecha >= ANCHO_CHULETA ? 'derecha' : izquierda >= ANCHO_CHULETA && st.apoyo.ajusta ? 'izquierda' : 'encima';
     if (!alLado()) { ui.colocarChuleta('encima'); return; }
     ui.fijarHueco(st.chuleta);
-    st.previa = { w: pw.outerWidth, h: pw.outerHeight };
     ensanchar(st.chuleta, ANCHO_CHULETA, (bien) => {
       if (!bien) st.chuleta = 'encima';
       ui.colocarChuleta(st.chuleta);
@@ -371,14 +370,14 @@
     if (lado === 'derecha' || mas < 0) medios.push(() => {
       // El navegador reduce la ventana entera si pasa de un cuarto de la pantalla.
       if (mas > 0 && (pw.outerWidth + mas) * pw.outerHeight > pw.screen.width * pw.screen.height / 4) return false;
-      // Con la pantalla escalada, el navegador redondea cada cambio. Al cerrar se vuelve a la
-      // medida exacta de antes de abrir, para que no se acumulen píxeles.
+      // Con la pantalla escalada, el navegador redondea cada cambio hacia arriba. Se parte
+      // siempre de la primera medida para que, abriendo y cerrando, no se acumulen píxeles.
       const p = st.previa;
-      const vuelta = mas < 0 && p && Math.abs(pw.outerWidth - p.w + mas) <= 4 && Math.abs(pw.outerHeight - p.h) <= 4;
-      try {
-        if (vuelta) pw.resizeTo(p.w, p.h); else pw.resizeBy(mas, 0);
-        return true;
-      } catch { return false; } // sin gesto reciente no deja
+      const sin = mas > 0 ? 0 : ANCHO_CHULETA;
+      if (!p || Math.abs(pw.outerWidth - sin - p.w) > 4 || Math.abs(pw.outerHeight - p.h) > 4) {
+        st.previa = { w: pw.outerWidth - sin, h: pw.outerHeight };
+      }
+      try { pw.resizeTo(st.previa.w + ANCHO_CHULETA - sin, st.previa.h); return true; } catch { return false; } // sin gesto reciente no deja
     });
     let reloj = null;
     const llego = () => Math.abs(pw.innerWidth - antes - mas) <= 4;
