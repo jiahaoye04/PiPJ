@@ -143,6 +143,12 @@ Pixel art definitivo: no se redibuja ni se suaviza. El 16 y el 32 están dibujad
 - «Pausar al esconder»: si se cierra la ventana escondida, el vídeo vuelve a la página en pausa.
   Habría que decidir si debe seguir.
 - Las teclas multimedia del teclado pausan sin que PiPJ sepa que ha sido el usuario.
+- La barra de controles puede quedarse puesta hasta mover el ratón: si el vídeo está en pausa
+  cuando toca ocultarla, nadie lo vuelve a intentar al reproducir.
+- Si la web borra la marca de PiPJ (un comentario que no conoce), al cerrar el vídeo no vuelve. Es
+  raro, ya pasaba en la 2.1.0 y no se distingue de una web que tira su vídeo a propósito.
+- Si la web mueve su reproductor y rehace el envoltorio en el mismo instante, al cerrar vuelve al
+  sitio de antes de moverlo. No se pierde nada.
 - Interfaz en inglés: hoy solo el README está traducido.
 - Mientras la página no tiene ningún vídeo que enseñar, la ventana se queda en negro: podría
   decirlo.
