@@ -52,10 +52,21 @@ jobs:
           PIPJ_CAPTURAS: capturas
         run: npm test
 
+      # Con la escala de verdad, no con un parámetro del navegador
+      - name: Navegador, con la pantalla al 150 %
+        if: always()
+        working-directory: tests/navegador
+        env:
+          PIPJ_CAPTURAS: capturas/150
+        run: |
+          python escala.py 150
+          if ($LASTEXITCODE) { exit 1 }
+          npm test
+
       - name: Registro del programa de apoyo
-        if: failure()
+        if: always()
         shell: bash
-        run: tail -n 60 host/pipj_host.log || true
+        run: tail -n 200 host/pipj_host.log || true
 
       - uses: actions/upload-artifact@v7
         if: always()

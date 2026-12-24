@@ -116,6 +116,19 @@ prueba('sin programa de apoyo: encima junto al borde; al lado si cabe', {}, asyn
   assert.deepEqual((await medidas(e)).fuera, corrida.fuera);
 });
 
+prueba('con el programa de apoyo de la 2.1: encima, con bandas y sin errores', { apoyo: true, antiguo: '1', skip: WINDOWS }, async (e) => {
+  await abrir(e);
+  const antes = await medidas(e);
+  await e.ventana.keyboard.press('h');
+  await espera(400);
+  assert.deepEqual((await medidas(e)).fuera, antes.fuera);
+  assert.doesNotMatch(await texto(e), /no está conectado/, 'los atajos globales siguen valiendo');
+  await e.ventana.keyboard.press('h');
+  await e.web(`siguiente('vertical')`);
+  await espera(1500);
+  assert.deepEqual((await enteroYcentrado(e, 'vertical')).fuera, antes.fuera);
+});
+
 prueba('enseña los atajos de la configuración, no unos fijos', { apoyo: true, sync: { atajoVolMas: '', atajoTam1: 'Ctrl+Shift+F9', pasoSegundos: 10, tam2: 40 } }, async (e) => {
   await abrir(e);
   await e.ventana.keyboard.press('h');

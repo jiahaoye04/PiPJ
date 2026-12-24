@@ -113,9 +113,11 @@ class Atajos(ph.Atajos):
 ventana = Ventana()
 atajos = Atajos(ventana)
 atajos.start()
-ph.enviar({"type": "hola", "version": ph.VERSION, "ajusta": True})
+ANTIGUO = bool(os.environ.get("PIPJ_ANTIGUO"))  # como el de la 2.1: ni lo dice ni sabe ajustar
+ph.enviar({"type": "hola", "version": "2.1.0"} if ANTIGUO else {"type": "hola", "version": ph.VERSION, "ajusta": True})
 while True:
     msg = ph.leer_mensaje(sys.stdin.buffer)
     if msg is None:
         os._exit(0)
-    ph.procesar(msg, ventana, atajos)
+    if not (ANTIGUO and msg.get("type") == "pip-tamano"):
+        ph.procesar(msg, ventana, atajos)

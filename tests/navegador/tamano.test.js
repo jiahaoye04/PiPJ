@@ -3,9 +3,9 @@
 
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { preparar, abrir, cerrar, medidas, enteroYcentrado, espera, hasta, cerca, captura, atajoGlobal } = require('./entorno');
+const { preparar, abrir, cerrar, medidas, enteroYcentrado, espera, hasta, cerca, captura, atajoGlobal, WINDOWS } = require('./entorno');
 
-const prueba = (nombre, opciones, fn) => test(nombre, { timeout: 90000 }, async (t) => {
+const prueba = (nombre, opciones, fn) => test(nombre, { timeout: 90000, skip: opciones.skip }, async (t) => {
   const e = await preparar(opciones);
   t.after(e.cerrarTodo);
   await fn(e, t);
@@ -127,7 +127,8 @@ prueba('sin programa de apoyo: entero, centrado y con bandas, sin errores', {}, 
   assert.deepEqual(errores, []);
 });
 
-prueba('con la pantalla al 150 %', { apoyo: true, args: ['--force-device-scale-factor=1.5'] }, async (e) => {
+// En Windows, el workflow pasa todas las pruebas con la escala de verdad.
+prueba('con la pantalla al 150 %', { apoyo: true, args: ['--force-device-scale-factor=1.5'], skip: WINDOWS }, async (e) => {
   await abrir(e);
   const m0 = await medidas(e);
   const m = await pasarA(e, 'vertical', R.vertical);
