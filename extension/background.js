@@ -106,7 +106,7 @@ chrome.runtime.onMessage.addListener((m, sender, responder) => {
     case 'pip-tamano':
       chrome.storage.session.get('pip').then(({ pip }) => {
         if (!pip || pip.tabId !== tabId) return;
-        enviarHost({ type: 'pip-tamano', w: m.w, h: m.h, marcoW: m.marcoW, marcoH: m.marcoH, ancla: m.ancla });
+        enviarHost({ type: 'pip-tamano', w: m.w, h: m.h, marcoW: m.marcoW, marcoH: m.marcoH, mas: m.mas, ancla: m.ancla });
       });
       break;
     case 'estado-apoyo':

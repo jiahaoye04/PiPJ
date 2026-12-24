@@ -223,6 +223,16 @@ class VentanaSimulada(unittest.TestCase):
         v.tamano(50)  # como hacía la 2.1: conserva la forma de la ventana
         self.assertEqual(esc.tam, (960, 606))
 
+    def test_chuleta(self):
+        esc, v = self.montar()
+        ph.procesar({"type": "pip-tamano", "mas": 240, "ancla": "derecha"}, v, None)
+        self.assertEqual(esc.rect, (1170, 700, 1898, 1008))
+        ph.procesar({"type": "pip-tamano", "mas": -240, "ancla": "derecha"}, v, None)
+        self.assertEqual(esc.rect, (1410, 700, 1898, 1008))
+        ph.procesar({"type": "pip-tamano", "mas": 240, "ancla": "esquina"}, v, None)
+        ph.procesar({"type": "pip-tamano", "mas": -2400, "ancla": "derecha"}, v, None)
+        self.assertEqual(esc.rect, (1410, 700, 1898, 1008))
+
     def test_mensajes_raros_no_hacen_nada(self):
         esc, v = self.montar()
         for m in ({}, {"type": "otro"}, {"type": "pip-tamano"}, {"type": "pip-tamano", "w": "x", "h": None},

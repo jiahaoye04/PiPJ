@@ -6,6 +6,7 @@
   globalThis.__pipjCargado = true;
 
   const D = globalThis.PIPJ_DEFAULTS;
+  const A = globalThis.PIPJ_ACCIONES;
   const ES_TOP = window.top === window;
   let cfg = { ...D };
   let atajoPestana = null;
@@ -36,6 +37,7 @@
       for (const k in ch) cfg[k] = ch[k].newValue ?? D[k];
       cargarAtajo();
       st?.ui?.refrescar();
+      st?.ui?.pintarChuleta();
     });
   } catch { /* contexto de extensión invalidado */ }
 
@@ -216,6 +218,7 @@
       if (!parecidas(st.tam, tamanoPara(st.ratio, st.area))) pedirTamano();
     }, 250);
     pedirApoyo();
+    avisarTeclas(pw);
   }
 
   function restaurar(pw) {
@@ -253,7 +256,7 @@
       ratio: st.ratio,
       marcoW: Math.round((pw.outerWidth - pw.innerWidth) * k),
       marcoH: Math.round((pw.outerHeight - pw.innerHeight) * k),
-      chuletaW: 0,
+      chuletaW: alLado() ? Math.round(ANCHO_CHULETA * k) : 0,
       minW: Math.round(ANCHO_MINIMO * k)
     };
   }
@@ -265,6 +268,7 @@
     pw.clearTimeout(st.tAjuste);
     st.tAjuste = pw.setTimeout(() => {
       if (st?.pw !== pw) return;
+      if (st.cambiandoChuleta) return programarAjuste();
       const r = ratioDe(st.v);
       if (!r || Math.abs(r / st.ratio - 1) <= 0.01) return;
       st.ratio = r;
@@ -297,6 +301,7 @@
 
   /** La ventana ha dejado de cambiar de tamaño: ¿lo ha elegido el usuario o ha sido PiPJ? */
   function asentada() {
+    if (st.cambiandoChuleta) return; // al acabar se vuelve a mirar
     const t = st.ui.medidaCaja();
     if (!parecidas(t, st.tam) && !st.auto.some((a) => parecidas(a, t))) {
       // A mano o con un tamaño rápido. Cuenta lo que ocupa el vídeo, sin las bandas.
@@ -317,7 +322,89 @@
   function cambiaApoyo(estado) {
     if (!st || st.nativo) return;
     st.apoyo = estado || {};
+    st.ui.pintarChuleta();
     if (st.apoyo.ajusta && st.sinAjustar) pedirTamano(); // se ha conectado con la ventana ya abierta
+  }
+
+  // ---------- Chuleta de teclas ----------
+  //
+  // Se abre al lado: la ventana se ensancha y el vídeo ni se mueve ni cambia de tamaño. A la
+  // derecha si cabe en el monitor; si no, a la izquierda, que solo sabe hacerlo el programa de
+  // apoyo porque la página no puede mover la ventana. Si no hay manera, encima del vídeo.
+
+  const ANCHO_CHULETA = 240;
+  const alLado = () => !!st.chuleta && st.chuleta !== 'encima';
+
+  function alternarChuleta() {
+    if (!st || st.nativo || st.cambiandoChuleta) return;
+    const { pw, ui } = st;
+    if (st.chuleta) {
+      const lado = st.chuleta;
+      if (!alLado()) { st.chuleta = null; ui.colocarChuleta(null); return; }
+      ui.fijarHueco(lado);
+      st.chuleta = null;
+      ensanchar(lado, -ANCHO_CHULETA, () => ui.colocarChuleta(null));
+      return;
+    }
+    const p = pw.screen;
+    const derecha = p.availLeft + p.availWidth - (pw.screenX + pw.outerWidth);
+    const izquierda = pw.screenX - p.availLeft;
+    st.chuleta = derecha >= ANCHO_CHULETA ? 'derecha' : izquierda >= ANCHO_CHULETA && st.apoyo.ajusta ? 'izquierda' : 'encima';
+    if (!alLado()) { ui.colocarChuleta('encima'); return; }
+    ui.fijarHueco(st.chuleta);
+    ensanchar(st.chuleta, ANCHO_CHULETA, (bien) => {
+      if (!bien) st.chuleta = 'encima';
+      ui.colocarChuleta(st.chuleta);
+    });
+  }
+
+  /** Ensancha o estrecha la ventana por un lado y avisa al acabar. Primero, el programa de apoyo. */
+  function ensanchar(lado, mas, alAcabar) {
+    const { pw } = st;
+    const antes = pw.innerWidth;
+    const medios = [];
+    if (st.apoyo.ajusta) medios.push(() => {
+      enviar({ tipo: 'pip-tamano', mas: Math.round(mas * (pw.devicePixelRatio || 1)), ancla: lado === 'derecha' ? 'izquierda' : 'derecha' });
+      return true;
+    });
+    if (lado === 'derecha' || mas < 0) medios.push(() => {
+      // El navegador reduce la ventana entera si pasa de un cuarto de la pantalla.
+      if (mas > 0 && (pw.outerWidth + mas) * pw.outerHeight > pw.screen.width * pw.screen.height / 4) return false;
+      try { pw.resizeBy(mas, 0); return true; } catch { return false; } // sin gesto reciente no deja
+    });
+    let reloj = null;
+    const llego = () => Math.abs(pw.innerWidth - antes - mas) <= 4;
+    const mirar = () => { if (llego()) acabar(); };
+    const acabar = () => {
+      pw.clearTimeout(reloj);
+      pw.removeEventListener('resize', mirar);
+      if (st?.pw !== pw) return;
+      const bien = llego();
+      st.cambiandoChuleta = false;
+      alAcabar(bien);
+      if (!bien) st.auto.push(st.ui.medidaCaja()); // se haya quedado como se haya quedado, no lo eligió nadie
+      enviarRect();
+    };
+    const probar = () => {
+      const medio = medios.shift();
+      if (!medio) acabar();
+      else if (medio()) reloj = pw.setTimeout(probar, 500);
+      else probar();
+    };
+    st.cambiandoChuleta = true;
+    pw.addEventListener('resize', mirar);
+    probar();
+  }
+
+  /** La primera vez tras instalar o actualizar, que se sepa que la chuleta existe. */
+  function avisarTeclas(pw) {
+    try {
+      chrome.storage.local.get({ avisoTeclas: false }, (v) => {
+        if (v.avisoTeclas || st?.pw !== pw) return;
+        st.ui.osd('H: ver las teclas', 4000);
+        chrome.storage.local.set({ avisoTeclas: true });
+      });
+    } catch {}
   }
 
   // ---------- El vídeo de la ventana ----------
@@ -583,6 +670,7 @@
       case 'filtroMas': cambiarFiltro(+1); break;
       case 'filtroMenos': cambiarFiltro(-1); break;
       case 'filtroOnOff': alternarFiltro(); break;
+      case 'chuleta': alternarChuleta(); break;
       case 'escondido':
         if (cfg.pausarAlEsconder && !v.paused) { v.pause(); st.pausadoAlEsconder = true; }
         break;
@@ -672,6 +760,8 @@
       return b;
     };
     const texto = (t, css = '') => { const e = h('span', css); e.textContent = t; return e; };
+    const teclasDe = (id) => A[id].teclas.map(globalThis.pipjVerTecla).join(' / ');
+    const conTeclas = (...ids) => ids.map((id) => `${A[id].nombre} (${teclasDe(id)})`).join(' · ');
 
     // Filtro negro (encima del vídeo, debajo de los controles)
     // (el desenfoque va en una capa aparte: con opacidad, el backdrop-filter se atenuaría también)
@@ -700,22 +790,24 @@
 
     // Fila de botones
     const fila = h('div', 'display:flex;align-items:center;gap:2px;margin-top:2px;color:#fff;');
-    const bAtras = boton(`Retroceder (←)`, () => accion('atras'), icono(P.atras, 18), texto(''));
-    const bPlay = boton('Play / pausa (espacio)', () => accion('playPausa'), icono(P.pausa));
-    const bAdelante = boton(`Avanzar (→)`, () => accion('adelante'), texto(''), icono(P.adelante, 18));
+    const bAtras = boton(conTeclas('atras'), () => accion('atras'), icono(P.atras, 18), texto(''));
+    const bPlay = boton(conTeclas('playPausa'), () => accion('playPausa'), icono(P.pausa));
+    const bAdelante = boton(conTeclas('adelante'), () => accion('adelante'), texto(''), icono(P.adelante, 18));
     const tiempo = texto('', `color:#fff;font:500 11px ${FUENTE};margin-left:6px;white-space:nowrap;opacity:.9;font-variant-numeric:tabular-nums;`);
     const hueco = h('div', 'flex:1;');
-    const bMute = boton('Silenciar (M) · rueda: volumen', () => accion('silencio'), icono(P.vol));
+    const bMute = boton(`${conTeclas('silencio')} · rueda: volumen`, () => accion('silencio'), icono(P.vol));
     const volWrap = h('div', 'position:relative;width:64px;height:20px;display:flex;align-items:center;cursor:pointer;margin-right:4px;flex-shrink:0;');
     const volPista = h('div', 'position:relative;width:100%;height:3px;border-radius:2px;background:rgba(255,255,255,.25);overflow:hidden;');
     const volLleno = h('div', 'position:absolute;left:0;top:0;bottom:0;width:0;background:#fff;');
     volPista.append(volLleno);
     volWrap.append(volPista);
-    const bFiltro = boton('Filtro negro · clic: activar/desactivar · rueda: más/menos oscuro · D/S/F', () => accion('filtroOnOff'),
+    const bFiltro = boton(`${conTeclas('filtroOnOff', 'filtroMas', 'filtroMenos')} · rueda: más / menos`, () => accion('filtroOnOff'),
       icono(P.filtro, 18), texto('', 'min-width:0;'));
-    const bVel = boton('Velocidad · clic: subir · clic derecho: bajar · rueda: ajustar · 0: 1x', () => accion('velMas'), texto('1x', 'min-width:30px;text-align:center;'));
+    const bVel = boton(`Velocidad · clic: subir · clic derecho: bajar · rueda: ajustar · ${teclasDe('vel1')}: 1x`, () => accion('velMas'), texto('1x', 'min-width:30px;text-align:center;'));
     const bVolver = boton('Volver a la pestaña (cierra la ventana flotante)', () => accion('volver'), icono(P.volver, 18));
-    fila.append(bAtras, bPlay, bAdelante, tiempo, hueco, bMute, volWrap, bFiltro, bVel, bVolver);
+    const bTeclas = boton(conTeclas('chuleta'), () => accion('chuleta'), texto('?', 'font-size:15px;'));
+    bTeclas.dataset.pipj = 'boton-teclas';
+    fila.append(bAtras, bPlay, bAdelante, tiempo, hueco, bMute, volWrap, bFiltro, bVel, bTeclas, bVolver);
     barra.append(progWrap, fila);
 
     // El hueco del vídeo, con todo lo que va encima. El <video> entra por el <slot>.
@@ -723,6 +815,74 @@
     caja.dataset.pipj = 'caja';
     caja.append(d.createElement('slot'), capaBlur, capaFiltro, capa, cajaOsd, barra);
     s.sombra.append(caja);
+
+    // Chuleta: a un lado del hueco del vídeo o, si no hay sitio, encima
+    const panel = h('div', `position:absolute;top:0;bottom:0;box-sizing:border-box;width:min(${ANCHO_CHULETA}px,100%);padding:8px 12px 12px;overflow-y:auto;` +
+      `scrollbar-width:thin;scrollbar-color:#4a5163 transparent;background:#14161b;color:#e7e9ee;font:12px/1.35 ${FUENTE};cursor:default;`);
+    panel.dataset.pipj = 'chuleta';
+    panel.addEventListener('wheel', (e) => e.stopPropagation(), { ...sig, passive: true }); // aquí la rueda desplaza la lista
+    const LADOS = { derecha: ['left', 'right'], izquierda: ['right', 'left'] };
+
+    /** Deja quieto el hueco del vídeo, en píxeles, mientras la ventana cambia de ancho por ese lado. */
+    function fijarHueco(lado) {
+      const w = caja.getBoundingClientRect().width;
+      const [fijo, libre] = LADOS[lado];
+      Object.assign(caja.style, { width: `${w}px`, [fijo]: '0', [libre]: 'auto' });
+      Object.assign(panel.style, { [fijo]: `${w}px`, [libre]: 'auto' });
+      if (!panel.isConnected) { s.sombra.append(panel); pintarChuleta(); }
+    }
+
+    /** Sitio definitivo: 'derecha', 'izquierda', 'encima' o nada (cerrada). */
+    function colocarChuleta(lado) {
+      Object.assign(caja.style, { width: 'auto', left: '0', right: '0' });
+      Object.assign(panel.style, { left: 'auto', right: 'auto' });
+      if (LADOS[lado]) caja.style[LADOS[lado][1]] = `${ANCHO_CHULETA}px`;
+      if (!lado) panel.remove();
+      else {
+        panel.style[lado === 'izquierda' ? 'left' : 'right'] = '0';
+        panel.style.background = lado === 'encima' ? 'rgba(20,22,27,.92)' : '#14161b';
+        if (!panel.isConnected) s.sombra.append(panel);
+        pintarChuleta();
+      }
+      adaptar();
+    }
+
+    function pintarChuleta() {
+      if (!panel.isConnected) return;
+      const arriba = panel.scrollTop;
+      const est = s.apoyo;
+      const fallidos = Object.fromEntries((est.fallidos || []).map((f) => [f.accion, f]));
+      const titulo = (t) => texto(t, 'display:block;margin:10px 0 4px;color:#8fb8ff;font-weight:650;font-size:11.5px;');
+      const nota = (t) => texto(t, 'display:block;margin:0 0 4px;color:#e5a84a;font-size:11.5px;');
+      const linea = (nombre, teclas, apagada) => {
+        const l = h('div', `display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:21px;${apagada ? 'opacity:.5;' : ''}`);
+        const t = h('span', 'display:flex;gap:4px;flex-shrink:0;');
+        for (const k of teclas) t.append(texto(k, 'padding:0 5px;border-radius:4px;background:#2a2f3b;color:#fff;font-size:11px;line-height:17px;white-space:nowrap;'));
+        l.append(texto(nombre, 'min-width:0;'), t);
+        return l;
+      };
+      const nombreDe = (a) => (a.detalle ? `${a.nombre} ${a.detalle(cfg)}` : a.nombre);
+      const acciones = Object.entries(A);
+      const bX = boton('Cerrar', () => accion('chuleta'), texto('✕', 'font-size:12px;'));
+      const cab = h('div', 'display:flex;align-items:center;justify-content:space-between;font-weight:700;font-size:13px;');
+      cab.append(texto('Teclas'), bX);
+
+      const enVentana = acciones.filter(([, a]) => a.teclas).map(([, a]) => linea(nombreDe(a), a.teclas.map(globalThis.pipjVerTecla)));
+      if (cfg[A.abrirCerrar.atajo]) enVentana.push(linea(A.abrirCerrar.nombre, [globalThis.pipjVerAtajo(cfg[A.abrirCerrar.atajo])]));
+
+      const globales = [];
+      for (const [id, a] of acciones) {
+        if (!a.atajo || a.ambito || !cfg[a.atajo]) continue; // desactivado: no sale
+        const f = est.conectado && fallidos[id]?.atajo === cfg[a.atajo] ? fallidos[id] : null;
+        globales.push(linea(nombreDe(a), [globalThis.pipjVerAtajo(cfg[a.atajo])], !est.conectado || !!f));
+        if (f) globales.push(nota(/otro programa/.test(f.motivo) ? 'Ocupado por otro programa' : f.motivo));
+      }
+      if (globales.length) globales.unshift(titulo('Desde cualquier programa'), ...(est.conectado ? [] : [nota('El programa de apoyo no está conectado')]));
+
+      panel.replaceChildren(cab, titulo('En la ventana'), ...enVentana, ...globales,
+        titulo('Ratón'), ...globalThis.PIPJ_RATON.map(([que, como]) => linea(que, [como])));
+      panel.scrollTop = arriba;
+    }
 
     // Arrastre genérico (progreso y volumen)
     const arrastre = (zona, alMover) => {
@@ -781,17 +941,11 @@
     }, { ...sig, passive: false });
 
     // Teclado dentro de la ventana flotante
-    const TECLAS = {
-      ' ': 'playPausa', k: 'playPausa', ArrowLeft: 'atras', j: 'atras', ArrowRight: 'adelante', l: 'adelante',
-      ArrowUp: 'volMas', ArrowDown: 'volMenos', m: 'silencio',
-      d: 'filtroMas', s: 'filtroMenos', f: 'filtroOnOff',
-      '+': 'velMas', '=': 'velMas', '>': 'velMas', '-': 'velMenos', '<': 'velMenos', '0': 'vel1'
-    };
     d.addEventListener('keydown', (e) => {
       if (coincide(e, atajoPestana)) { e.preventDefault(); cerrar(); return; }
       if (e.ctrlKey || e.altKey || e.metaKey) return;
       const tecla = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-      const a = TECLAS[tecla];
+      const a = globalThis.PIPJ_TECLAS_VENTANA[tecla];
       if (!a) return;
       e.preventDefault();
       accion(a);
@@ -818,11 +972,18 @@
 
     // Adaptar a ventanas estrechas
     const adaptar = () => {
-      const w = pw.innerWidth;
-      volWrap.style.display = w < 380 ? 'none' : 'flex';
-      tiempo.style.display = w < 300 ? 'none' : '';
-      bVolver.style.display = w < 250 ? 'none' : 'inline-flex';
-      bFiltro.lastChild.style.display = w < 340 ? 'none' : '';
+      // Si se estrecha tanto que casi no queda vídeo, la chuleta pasa encima
+      if (!s.cambiandoChuleta && LADOS[s.chuleta] && pw.innerWidth < ANCHO_CHULETA + 160) {
+        s.chuleta = 'encima';
+        colocarChuleta('encima');
+        return;
+      }
+      const w = caja.getBoundingClientRect().width;
+      volWrap.style.display = w < 410 ? 'none' : 'flex';
+      tiempo.style.display = w < 330 ? 'none' : '';
+      bVolver.style.display = w < 260 ? 'none' : 'inline-flex';
+      bFiltro.lastChild.style.display = w < 370 ? 'none' : '';
+      bAtras.lastChild.style.display = bAdelante.firstChild.style.display = w < 270 ? 'none' : '';
     };
     pw.addEventListener('resize', adaptar, sig);
 
@@ -867,17 +1028,20 @@
       mostrar();
     }
 
-    function osdTexto(t) {
+    function osdTexto(t, ms = 900) {
       cajaOsd.textContent = t;
       cajaOsd.style.opacity = '1';
       pw.clearTimeout(tOsd);
-      tOsd = pw.setTimeout(() => { cajaOsd.style.opacity = '0'; }, 900);
+      tOsd = pw.setTimeout(() => { cajaOsd.style.opacity = '0'; }, ms);
     }
 
     adaptar();
 
     return {
       osd: osdTexto,
+      fijarHueco,
+      colocarChuleta,
+      pintarChuleta,
       medidaCaja() { const c = caja.getBoundingClientRect(); return { w: c.width, h: c.height }; },
       refrescar,
       conectar,

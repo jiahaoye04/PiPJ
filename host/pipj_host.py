@@ -453,25 +453,32 @@ class Ventana:
         w, h = tamano_rapido(pct, mr - ml, m["ratio"], m["marcoW"], m["marcoH"], m["chuletaW"], m["minW"])
         self.aplicar(hwnd, w, h, m["marcoW"] + m["chuletaW"], m["marcoH"])
 
-    def redimensionar(self, w, h, marco_w=0, marco_h=0, ancla="esquina"):
+    def redimensionar(self, w, h, marco_w=0, marco_h=0):
         """Tamaño pedido por la extensión, marco incluido."""
         hwnd = self.obtener()
         if not hwnd:
             with self.lock:
                 if self.abierta:  # recién abierta: se aplica en cuanto aparezca
-                    self.pendiente = {"w": w, "h": h, "marco_w": marco_w, "marco_h": marco_h, "ancla": ancla}
+                    self.pendiente = {"w": w, "h": h, "marco_w": marco_w, "marco_h": marco_h}
             return
-        self.aplicar(hwnd, w, h, marco_w, marco_h, ancla)
+        self.aplicar(hwnd, w, h, marco_w, marco_h)
         l, t, r, b = rect_de(hwnd)
         enviar({"type": "ajustado", "w": r - l, "h": b - t})
 
+    def ensanchar(self, mas, ancla):
+        """Más o menos ancha sin mover el borde `ancla`: el vídeo se queda donde está."""
+        hwnd = self.obtener()
+        if not hwnd:
+            return
+        rect = rect_de(hwnd)
+        w, h = rect[2] - rect[0] + mas, rect[3] - rect[1]
+        if w >= 100:
+            mover(hwnd, *colocar(rect, area_trabajo(hwnd), w, h, ancla), w, h)
+
     @staticmethod
-    def aplicar(hwnd, w, h, marco_w, marco_h, ancla="esquina"):
+    def aplicar(hwnd, w, h, marco_w, marco_h):
         rect, area = rect_de(hwnd), area_trabajo(hwnd)
         max_w, max_h = area[2] - area[0], area[3] - area[1]
-        if ancla != "esquina":  # solo se ensancha o se estrecha
-            mover(hwnd, *colocar(rect, area, w, h, ancla), w, h)
-            return
         # El navegador puede poner su propio tope. Si recorta un lado, se reduce también el otro
         # para que no queden bandas. Se parte siempre del sitio original.
         for _ in range(2):
@@ -582,13 +589,14 @@ def procesar(msg, ventana, atajos):
         ventana.abierta_en(msg.get("rect"), leer_medidas(msg.get("medidas")))
     elif tipo == "pip-rect":
         ventana.actualizar(msg.get("rect"), leer_medidas(msg.get("medidas")))
+    elif tipo == "pip-tamano" and msg.get("mas") is not None:  # la chuleta: solo más o menos ancho
+        if msg.get("ancla") in ("izquierda", "derecha"):
+            ventana.ensanchar(redondear(numero(msg["mas"])), msg["ancla"])
     elif tipo == "pip-tamano":
         w, h = redondear(numero(msg.get("w"))), redondear(numero(msg.get("h")))
         if w >= 100 and h >= 60:
-            ancla = msg.get("ancla")
             ventana.redimensionar(w, h, max(0, redondear(numero(msg.get("marcoW")))),
-                                  max(0, redondear(numero(msg.get("marcoH")))),
-                                  ancla if ancla in ("izquierda", "derecha") else "esquina")
+                                  max(0, redondear(numero(msg.get("marcoH")))))
     elif tipo == "pip-cerrado":
         ventana.cerrada()
 
