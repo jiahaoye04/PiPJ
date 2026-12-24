@@ -104,7 +104,7 @@ for (const ms of [0, 100, 1200]) {
 }
 
 const BOTON = (id, codigo) => `(() => { const b = Object.assign(document.createElement('button'), { id: '${id}', textContent: '${id}', onclick: () => { ${codigo} } });
-  b.style.cssText = 'position:fixed;top:600px;left:${id.length * 40}px'; document.body.append(b); })()`;
+  b.style.cssText = 'position:fixed;top:380px;left:${id.length * 40}px'; document.body.append(b); })()`;
 
 prueba('si el usuario pausa desde la página, otro vídeo que arranca solo no se lleva la ventana', {}, async (e) => {
   await e.web(BOTON('pausar', 'video.pause()'));
