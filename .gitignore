@@ -2,3 +2,5 @@ host/pipj_host.bat
 host/*.log
 host/*.log.1
 __pycache__/
+node_modules/
+tests/navegador/capturas/
