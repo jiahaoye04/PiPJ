@@ -9,7 +9,10 @@
   const ES_TOP = window.top === window;
   let cfg = { ...D };
   let atajoPestana = null;
-  let anchoGuardado = 480;
+  const ANCHO_MINIMO = 240; // el navegador no hace la ventana más estrecha
+  // Área del vídeo (px²) en el último tamaño que eligió el usuario. Se guarda el área y no el
+  // ancho para que un vídeo vertical no salga enorme ni el siguiente horizontal, diminuto.
+  let areaGuardada = 480 * 270;
   const filtro = { activo: false, nivel: 60 }; // nivel 10–90 %, se recuerda entre ventanas
   let st = null; // estado de la ventana flotante activa en este frame
   let abriendo = false; // esperando a que el navegador abra la ventana
@@ -22,8 +25,9 @@
   cargarAtajo();
   try {
     chrome.storage.sync.get(D, (v) => { cfg = { ...D, ...v }; cargarAtajo(); });
-    chrome.storage.local.get({ anchoPip: 480, filtroActivo: false, filtroNivel: 60 }, (v) => {
-      anchoGuardado = v.anchoPip;
+    chrome.storage.local.get({ anchoPip: 480, areaPip: 0, filtroActivo: false, filtroNivel: 60 }, (v) => {
+      // Hasta la 2.1 solo se guardaba el ancho: se toma como el de un vídeo 16:9.
+      areaGuardada = Number(v.areaPip) || Math.max(ANCHO_MINIMO, Number(v.anchoPip) || 480) ** 2 * 9 / 16;
       filtro.activo = !!v.filtroActivo;
       filtro.nivel = Math.min(90, Math.max(10, Number(v.filtroNivel) || 60));
     });
@@ -60,6 +64,8 @@
     if (esLaVentana()) return;
     if (m?.cmd === 'alternar') alternar(!!m.desdeIcono);
     else if (m?.cmd === 'cerrar') cerrar();
+    else if (m?.cmd === 'apoyo') cambiaApoyo(m.estado);
+    else if (m?.cmd === 'ajustado') ajustado(m);
     else if (m?.cmd) accion(m.cmd);
   });
 
@@ -157,10 +163,10 @@
 
   async function abrirDoc(v) {
     const r = v.getBoundingClientRect();
-    const ratio = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight
-      : (r.width && r.height ? r.width / r.height : 16 / 9);
-    const ancho = Math.max(240, Math.round(anchoGuardado || 480));
-    const pw = await documentPictureInPicture.requestWindow({ width: ancho, height: Math.round(ancho / ratio) });
+    const ratio = ratioDe(v) || (r.width && r.height ? r.width / r.height : 16 / 9);
+    const quiero = tamanoPara(ratio, areaGuardada);
+    const cabe = Math.min(1, screen.availWidth * 0.8 / quiero.w, screen.availHeight * 0.8 / quiero.h);
+    const pw = await documentPictureInPicture.requestWindow({ width: Math.round(quiero.w * cabe), height: Math.round(quiero.h * cabe) });
     if (!v.isConnected) v = elegirVideo() || v; // la página lo ha cambiado mientras se abría
     if (!v.parentNode) { pw.close(); return; }
 
@@ -179,6 +185,12 @@
     st = {
       v: null, pw, raiz, sombra, marca: null, nativo: false, pausadoAlEsconder: false,
       ac: new AbortController(), acV: null,
+      ratio,                // proporción a la que está ajustada la ventana
+      area: areaGuardada,   // área del vídeo en el último tamaño elegido por el usuario
+      tam: null,            // hueco del vídeo ahora mismo
+      auto: [],             // tamaños puestos por PiPJ: no cuentan como elegidos
+      sinAjustar: false,    // se ha pedido un tamaño y nadie ha contestado
+      apoyo: {},            // cómo está el programa de apoyo
       hueco: 0,             // área que ocupaba el vídeo en la página
       preferencias: { vel: v.playbackRate, velElegida: false, vol: v.volume, mudo: v.muted, volElegido: false },
       gestoPagina: 0,       // último clic o tecla del usuario en la página
@@ -193,12 +205,17 @@
     pw.addEventListener('resize', () => {
       pw.clearTimeout(tRes);
       tRes = pw.setTimeout(() => {
-        anchoGuardado = pw.innerWidth;
-        try { chrome.storage.local.set({ anchoPip: pw.innerWidth }); } catch {}
-        enviar({ tipo: 'pip-rect', rect: rectDe(pw) });
+        if (st?.pw === pw && st.tam) asentada();
       }, 400);
     });
-    pw.setTimeout(() => enviar({ tipo: 'pip-abierto', rect: rectDe(pw), nativo: false }), 250);
+    pw.setTimeout(() => {
+      if (st?.pw !== pw) return;
+      st.tam = st.ui.medidaCaja();
+      enviar({ tipo: 'pip-abierto', rect: rectDe(pw), medidas: medidasVentana(), nativo: false });
+      // El navegador puede abrirla con otro tamaño: el de la vez anterior o uno más pequeño.
+      if (!parecidas(st.tam, tamanoPara(st.ratio, st.area))) pedirTamano();
+    }, 250);
+    pedirApoyo();
   }
 
   function restaurar(pw) {
@@ -212,6 +229,95 @@
     soltarVideo(s.v, s.marca, s.quitado);
     if (sonando && s.v.paused && s.v.isConnected) s.v.play().catch(() => {});
     enviar({ tipo: 'pip-cerrado' });
+  }
+
+  // ---------- Tamaño de la ventana ----------
+  //
+  // El navegador solo deja cambiar el tamaño tras un gesto en la ventana, y el siguiente vídeo
+  // llega sin gesto. Aquí se calcula y lo aplica el programa de apoyo. Si no está, el vídeo se
+  // ve entero y centrado con bandas negras.
+
+  const ratioDe = (v) => (v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight : 0);
+  const parecidas = (a, b) => Math.abs(a.w - b.w) <= 3 && Math.abs(a.h - b.h) <= 3;
+
+  function tamanoPara(ratio, area) {
+    const w = Math.max(ANCHO_MINIMO, Math.sqrt(area * ratio));
+    return { w, h: w / ratio };
+  }
+
+  /** Lo que la ventana mide de más respecto al hueco del vídeo, en píxeles físicos. */
+  function medidasVentana() {
+    const { pw } = st;
+    const k = pw.devicePixelRatio || 1;
+    return {
+      ratio: st.ratio,
+      marcoW: Math.round((pw.outerWidth - pw.innerWidth) * k),
+      marcoH: Math.round((pw.outerHeight - pw.innerHeight) * k),
+      chuletaW: 0,
+      minW: Math.round(ANCHO_MINIMO * k)
+    };
+  }
+
+  const enviarRect = () => enviar({ tipo: 'pip-rect', rect: rectDe(st.pw), medidas: medidasVentana() });
+
+  function programarAjuste() {
+    const { pw } = st;
+    pw.clearTimeout(st.tAjuste);
+    st.tAjuste = pw.setTimeout(() => {
+      if (st?.pw !== pw) return;
+      const r = ratioDe(st.v);
+      if (!r || Math.abs(r / st.ratio - 1) <= 0.01) return;
+      st.ratio = r;
+      enviarRect(); // los tamaños rápidos usan esta proporción
+      pedirTamano();
+    }, 600); // para que algo muy corto no haga bailar la ventana
+  }
+
+  function pedirTamano() {
+    const k = st.pw.devicePixelRatio || 1;
+    const t = tamanoPara(st.ratio, st.area);
+    const m = medidasVentana();
+    const w = Math.round(t.w * k);
+    st.auto = [t];
+    st.sinAjustar = true;
+    enviar({
+      tipo: 'pip-tamano', w: w + m.marcoW + m.chuletaW, h: Math.round(w / st.ratio) + m.marcoH,
+      marcoW: m.marcoW + m.chuletaW, marcoH: m.marcoH, ancla: 'esquina'
+    });
+  }
+
+  /** El programa de apoyo dice cómo ha quedado la ventana: puede haberla reducido para que quepa. */
+  function ajustado(m) {
+    if (!st || st.nativo) return;
+    const k = st.pw.devicePixelRatio || 1;
+    const x = medidasVentana();
+    st.sinAjustar = false;
+    st.auto.push({ w: (m.w - x.marcoW - x.chuletaW) / k, h: (m.h - x.marcoH) / k });
+  }
+
+  /** La ventana ha dejado de cambiar de tamaño: ¿lo ha elegido el usuario o ha sido PiPJ? */
+  function asentada() {
+    const t = st.ui.medidaCaja();
+    if (!parecidas(t, st.tam) && !st.auto.some((a) => parecidas(a, t))) {
+      // A mano o con un tamaño rápido. Cuenta lo que ocupa el vídeo, sin las bandas.
+      const w = Math.min(t.w, t.h * st.ratio);
+      st.area = areaGuardada = Math.round(w * w / st.ratio);
+      st.auto = [];
+      st.sinAjustar = false;
+      try { chrome.storage.local.set({ anchoPip: Math.round(t.w), areaPip: st.area }); } catch {}
+    }
+    st.tam = t;
+    enviarRect();
+  }
+
+  function pedirApoyo() {
+    try { chrome.runtime.sendMessage({ tipo: 'estado-apoyo' }).then(cambiaApoyo, () => {}); } catch {}
+  }
+
+  function cambiaApoyo(estado) {
+    if (!st || st.nativo) return;
+    st.apoyo = estado || {};
+    if (st.apoyo.ajusta && st.sinAjustar) pedirTamano(); // se ha conectado con la ventana ya abierta
   }
 
   // ---------- El vídeo de la ventana ----------
@@ -248,6 +354,7 @@
     // Es otro elemento: no ha heredado ni la velocidad ni el volumen.
     pref.velElegida = pref.volElegido = true;
     aplicarPreferencias();
+    programarAjuste();
     st.ui.refrescar();
   }
 
@@ -265,6 +372,7 @@
       aplicarPreferencias();
     }, sig);
     v.addEventListener('play', () => { s.pausaUsuario = false; }, sig);
+    v.addEventListener('resize', programarAjuste, sig);
     v.addEventListener('ratechange', alCambiarVelocidad, sig);
     v.addEventListener('volumechange', alCambiarVolumen, sig);
     s.ui.conectar(v, sig);
@@ -770,6 +878,7 @@
 
     return {
       osd: osdTexto,
+      medidaCaja() { const c = caja.getBoundingClientRect(); return { w: c.width, h: c.height }; },
       refrescar,
       conectar,
       destruir() {
