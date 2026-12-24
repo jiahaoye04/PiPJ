@@ -53,6 +53,10 @@ lo que haga «al lado» del vídeo cae en la ventana. `comprobarSitio()` lo orde
   marca del viejo.
 - Cualquier otra cosa (capas, un envoltorio, un segundo vídeo) se lleva junto a la marca, en su
   orden. Al cerrar se vuelve a mirar, para que nada se pierda con la ventana.
+- Rehacer el envoltorio que ya tenía (`video.before(envoltorio)` y meter el vídeo): se viene a la
+  ventana el reproductor entero, con la marca dentro, y no se puede poner junto a algo que lleva
+  dentro. Por eso se apunta dónde estaba cada antepasado de la marca (`linaje`, al día en
+  `revisar()`) y se devuelve ahí. Sirve también si la página vacía el envoltorio y borra la marca.
 - Quitar el vídeo y volver a ponerlo un rato después: se vuelve a traer.
 
 Si la página recoloca su propio `<video>`, se vuelve a traer desde el sitio nuevo. Con un tope de

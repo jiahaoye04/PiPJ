@@ -186,7 +186,7 @@
     d.body.append(raiz);
 
     st = {
-      v: null, pw, raiz, sombra, marca: null, nativo: false, pausadoAlEsconder: false,
+      v: null, pw, raiz, sombra, marca: null, linaje: [], nativo: false, pausadoAlEsconder: false,
       ac: new AbortController(), acV: null,
       ratio,                // proporción a la que está ajustada la ventana
       area: areaGuardada,   // área del vídeo en el último tamaño elegido por el usuario
@@ -231,11 +231,14 @@
     s.ac.abort();
     s.acV?.abort();
     s.ui.destruir();
+    enviar({ tipo: 'pip-cerrado' }); // lo primero: si algo de abajo fallase, el fondo creería que sigue abierta
     const quitado = s.quitado || !s.raiz.contains(s.v);
-    devolverAjenos(s);
-    soltarVideo(s.v, s.marca, quitado || s.v.parentNode !== s.raiz);
-    if (sonando && s.v.paused && s.v.isConnected) s.v.play().catch(() => {});
-    enviar({ tipo: 'pip-cerrado' });
+    try {
+      devolverAjenos(s);
+    } finally { // el vídeo vuelve aunque lo demás no haya podido
+      soltarVideo(s.v, s.marca, quitado || s.v.parentNode !== s.raiz);
+      if (sonando && s.v.paused && s.v.isConnected) s.v.play().catch(() => {});
+    }
   }
 
   // ---------- Tamaño de la ventana ----------
@@ -430,8 +433,21 @@
     st.v = v;
     st.quitado = false;
     st.raiz.append(v);
+    st.linaje = linajeDe(st.marca);
     if (sonando && v.paused) v.play().catch(() => {});
     engancharVideo(v);
+  }
+
+  const subir = (n) => n.parentNode || n.host; // también a través de las raíces en la sombra
+  const enPagina = (n) => n.isConnected && n.ownerDocument === document;
+
+  /** Dónde está la marca y dónde cada uno de los que la envuelven, de dentro afuera. */
+  function linajeDe(marca) {
+    const linaje = [];
+    for (let n = marca; n; n = subir(n)) {
+      if (n.parentNode) linaje.push({ nodo: n, padre: n.parentNode, antes: n.previousSibling, despues: n.nextSibling });
+    }
+    return linaje;
   }
 
   /** Devuelve un vídeo a su marca. Si la página ya no lo quiere, se suelta en silencio. */
@@ -448,6 +464,7 @@
    */
   function devolverAjenos(s) {
     const { marca, raiz, v } = s;
+    devolverEnvoltorios(s);
     if (!marca.parentNode) return;
     const nodos = [...raiz.childNodes];
     const sitioVideo = nodos.indexOf(v); // si ya no está, todo va delante de la marca
@@ -458,6 +475,24 @@
       marca.parentNode.insertBefore(n, sitioVideo >= 0 && i > sitioVideo ? detras : marca);
       if (sonando && n.paused) n.play().catch(() => {});
     });
+  }
+
+  /**
+   * Si la página rehace «donde está el vídeo» el envoltorio que ya tenía, se trae a la ventana el
+   * reproductor entero, con la marca dentro o sin ella. Vuelve al sitio en el que estaba.
+   */
+  function devolverEnvoltorios({ raiz, linaje, v }) {
+    for (const n of [...raiz.childNodes]) {
+      if (n === v) continue;
+      const ultimo = linaje.findLastIndex(({ nodo }) => {
+        while (nodo && nodo !== n) nodo = subir(nodo);
+        return !!nodo;
+      });
+      if (ultimo < 0) continue;
+      // Si la página ha tirado el sitio en el que estaba, vale el del siguiente que lo envolvía
+      const { padre, antes, despues } = linaje.slice(ultimo).find((l) => enPagina(l.padre)) || linaje[ultimo];
+      padre.insertBefore(n, despues?.parentNode === padre ? despues : antes?.parentNode === padre ? antes.nextSibling : null);
+    }
   }
 
   /** Cambia el vídeo de la ventana por otro de la página, sin cerrarla. */
@@ -584,7 +619,7 @@
       if (conTope(st.mudanzas, 20)) devolverAjenos(st);
       else if (!st.quitado && st.v.parentNode !== raiz) { cerrar(); return; }
     }
-    if (st.v.isConnected && st.v.ownerDocument === document) recolocar();
+    if (enPagina(st.v)) recolocar();
   }
 
   /** Apunta una vez más y dice si van menos de `tope` en los últimos 10 s. */
@@ -610,6 +645,7 @@
   /** Cada cuarto de segundo: si el vídeo de la ventana se ha acabado y hay otro principal, se cambia. */
   function revisar() {
     const { v } = st;
+    if (enPagina(st.marca)) st.linaje = linajeDe(st.marca); // la página puede haber movido el reproductor
     if (st.quitado && v.isConnected) { comprobarSitio(); return; } // lo había quitado y lo ha vuelto a poner
     const ahora = Date.now();
     const tirado = st.quitado || !st.marca.isConnected; // la página ya no cuenta con él

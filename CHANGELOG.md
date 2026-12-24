@@ -23,6 +23,7 @@
 - Si la web tiraba su vídeo con la ventana abierta, al cerrar podía quedar sonando sin verse.
 - Si la web sustituía su vídeo con la ventana abierta, el nuevo podía perderse al cerrar.
 - Si la web quitaba su vídeo y lo volvía a poner, la ventana se quedaba en negro.
+- Si la web rehacía el contenedor de su vídeo con la ventana abierta, al cerrar se perdía el reproductor entero.
 
 ### Notas técnicas
 - Primeras pruebas automáticas: `unittest` para el programa de apoyo y un navegador de verdad con la extensión cargada. Pasan en Windows en cada PR.

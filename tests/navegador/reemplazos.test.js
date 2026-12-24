@@ -16,6 +16,9 @@ const pagina = (e) => e.web(`({ padre: video.parentElement?.id || null, enPagina
   videos: document.querySelectorAll('video').length, pausa: video.paused, restos: caja.innerHTML.includes('<!--') })`);
 const BIEN = { padre: 'reproductor', enPagina: true, videos: 1, pausa: false, restos: false };
 
+/** ¿Sabe el fondo que la ventana se ha cerrado? Si no, el icono mandaría cerrar en vez de abrir. */
+const avisado = (e) => e.fondo.evaluate(async () => !(await chrome.storage.session.get('pip')).pip);
+
 /** Pulsa K en la ventana y comprueba que para el vídeo que tiene la página. */
 async function mandaSobreEl(e) {
   await e.ventana.keyboard.press('k');
@@ -65,6 +68,62 @@ prueba('la web pone cosas junto al vídeo o lo envuelve: van a la página, en su
   await cerrar(e);
   assert.deepEqual(await e.web(`[[...caja.childNodes].map((n) => n.id), [...document.getElementById('envoltorio').childNodes].map((n) => n === video), video.paused]`),
     [['antes', 'envoltorio', 'despues'], [true], false]);
+});
+
+// La web ya tenía su vídeo en un envoltorio y, al no encontrarlo dentro, lo rehace donde está el vídeo:
+// en la ventana. Se va a ella el reproductor entero, con la marca de PiPJ dentro.
+const ENVOLVER = `(() => {
+  globalThis.div = (id, ...dentro) => { const d = Object.assign(document.createElement('div'), { id }); d.append(...dentro); return d; };
+  globalThis.barra = div('barra', 'controles'); globalThis.env = div('env');
+  video.before(div('antes'), env, div('despues')); env.append(video, barra); arrancar(video); })()`;
+const suReproductor = (e) => e.web(`({ caja: [...caja.childNodes].map((n) => n.id || n.nodeName), dentro: [...video.parentNode.childNodes].map((n) => n === video ? 'video' : n.id || n.nodeName),
+  videos: document.querySelectorAll('video').length, pausa: video.paused })`);
+const REHACER = {
+  'con la marca dentro': { codigo: '(video.before(env), env.prepend(video))', queda: 'env' },
+  'vaciándolo, y la marca se pierde': { codigo: '(video.before(env), env.replaceChildren(video, barra))', queda: 'env' },
+  'metiéndolo en otro': { codigo: `(globalThis.fuera = div('fuera'), video.before(fuera), fuera.append(env), env.prepend(video))`, queda: 'fuera' },
+  'cambiándolo por otro': { codigo: `(globalThis.otro = div('otro'), video.before(otro), otro.append(video, ...env.childNodes), env.remove(), env = otro)`, queda: 'otro' }
+};
+for (const [como, { codigo, queda }] of Object.entries(REHACER)) {
+  prueba(`la web rehace el envoltorio que ya tenía su vídeo, ${como}`, {}, async (e) => {
+    await e.web(ENVOLVER);
+    await espera(400);
+    await abrir(e);
+    for (const forma of ['ancho', 'vertical']) { // lo comprueba con cada vídeo
+      await e.web(`(${codigo}, siguiente('${forma}'))`);
+      await espera(1500);
+      const m = await enteroYcentrado(e, `${como}, ${forma}`);
+      assert.deepEqual([m.video.src, m.videos], [forma, 1]);
+      assert.equal(await e.web('document.contains(env) && document.contains(barra)'), true, 'el reproductor sigue en la página');
+    }
+    await cerrar(e);
+    assert.deepEqual(await suReproductor(e), { caja: ['antes', queda, 'despues'], dentro: ['video', 'barra'], videos: 1, pausa: false });
+    assert.equal(await avisado(e), true, 'el fondo sabe que se ha cerrado');
+  });
+}
+
+prueba('rehacer el envoltorio y cerrar en el mismo instante tampoco pierde el reproductor', {}, async (e) => {
+  await e.web(ENVOLVER);
+  await espera(400);
+  await abrir(e);
+  await e.web('(video.before(env), env.prepend(video), documentPictureInPicture.window.close())');
+  await espera(800);
+  assert.deepEqual(await suReproductor(e), { caja: ['antes', 'env', 'despues'], dentro: ['video', 'barra'], videos: 1, pausa: false });
+  assert.equal(await avisado(e), true, 'el fondo sabe que se ha cerrado');
+});
+
+prueba('la web rehace un reproductor con el vídeo en una raíz en la sombra', {}, async (e) => {
+  await e.web(ENVOLVER);
+  await e.web(`(() => { globalThis.sombra = env.attachShadow({ mode: 'open' }); sombra.append(video, barra); arrancar(video); })()`);
+  await espera(400);
+  await abrir(e);
+  await e.web(`(video.before(env), sombra.prepend(video), siguiente('ancho'))`);
+  await espera(1500);
+  assert.equal((await enteroYcentrado(e, 'en la sombra')).video.src, 'ancho');
+  await cerrar(e);
+  assert.deepEqual(await e.web(`[[...caja.childNodes].map((n) => n.id), [...sombra.childNodes].map((n) => n === video ? 'video' : n.id), video.paused]`),
+    [['antes', 'env', 'despues'], ['video', 'barra'], false]);
+  assert.equal(await avisado(e), true, 'el fondo sabe que se ha cerrado');
 });
 
 for (const [forma, preparativos] of [['vertical', '0'], ['clasico', '0'], ['ancho', '0'],
