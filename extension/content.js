@@ -12,6 +12,7 @@
   let anchoGuardado = 480;
   const filtro = { activo: false, nivel: 60 }; // nivel 10–90 %, se recuerda entre ventanas
   let st = null; // estado de la ventana flotante activa en este frame
+  let abriendo = false; // esperando a que el navegador abra la ventana
 
   // ---------- Configuración ----------
 
@@ -43,7 +44,12 @@
 
   // ---------- Atajo en la pestaña ----------
 
+  // La ventana flotante es un about:blank y el navegador también carga ahí este fichero. Esa
+  // copia no debe tocar nada: de sus teclas se encarga la que abrió la ventana.
+  const esLaVentana = () => !!document.getElementById('pipj');
+
   window.addEventListener('keydown', (e) => {
+    if (esLaVentana()) return;
     if (!e.isTrusted || e.repeat || !coincide(e, atajoPestana)) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -51,6 +57,7 @@
   }, true);
 
   chrome.runtime.onMessage.addListener((m) => {
+    if (esLaVentana()) return;
     if (m?.cmd === 'alternar') alternar(!!m.desdeIcono);
     else if (m?.cmd === 'cerrar') cerrar();
     else if (m?.cmd) accion(m.cmd);
@@ -82,6 +89,12 @@
 
   async function alternar(desdeIcono) {
     if (st) return cerrar();
+    if (abriendo) return; // dos pulsaciones seguidas: la primera ya está en marcha
+    abriendo = true;
+    try { await abrir(desdeIcono); } finally { abriendo = false; }
+  }
+
+  async function abrir(desdeIcono) {
     const v = elegirVideo();
     if (!v) {
       if (ES_TOP) aviso(`No encuentro ningún vídeo en esta página. Si está incrustado, haz clic sobre él y pulsa ${cfg.atajoPestana}.`);
@@ -115,34 +128,67 @@
     return { x: Math.round(w.screenX * k), y: Math.round(w.screenY * k), w: Math.round(w.outerWidth * k), h: Math.round(w.outerHeight * k) };
   };
 
+  // El vídeo cuelga de #pipj, que tiene una raíz en la sombra: una regla ::slotted con
+  // !important gana a cualquier estilo que la página ponga en su <video>, incluso en línea y
+  // con !important. Así PiPJ nunca escribe en v.style y, al cerrar, el vídeo vuelve con el
+  // estilo que la página tenga puesto en ese momento.
+  const CSS_SOMBRA = `::slotted(video) {
+    all: initial !important;
+    display: block !important;
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    height: 100% !important;
+    object-fit: contain !important;
+    background: #000 !important;
+    pointer-events: none !important;
+  }`;
+  // Los controles nativos viven dentro del <video> y solo se alcanzan desde el documento.
+  // Se tapan en vez de quitarlos: si la página los repone, siguen sin verse.
+  const CSS_DOCUMENTO = 'video::-webkit-media-controls { display: none !important; }';
+
+  function hoja(w, css) {
+    const h = new w.CSSStyleSheet();
+    h.replaceSync(css);
+    return h;
+  }
+
+  const areaDe = (v) => { const r = v.getBoundingClientRect(); return Math.max(0, r.width) * Math.max(0, r.height); };
+
   async function abrirDoc(v) {
     const r = v.getBoundingClientRect();
     const ratio = v.videoWidth && v.videoHeight ? v.videoWidth / v.videoHeight
       : (r.width && r.height ? r.width / r.height : 16 / 9);
     const ancho = Math.max(240, Math.round(anchoGuardado || 480));
     const pw = await documentPictureInPicture.requestWindow({ width: ancho, height: Math.round(ancho / ratio) });
-
-    const sonando = !v.paused;
-    const marca = document.createComment('pipj');
-    v.parentNode.insertBefore(marca, v);
-    st = {
-      v, pw, marca, nativo: false, pausadoAlEsconder: false,
-      estilo: v.hasAttribute('style') ? v.style.cssText : null,
-      controles: v.controls
-    };
+    if (!v.isConnected) v = elegirVideo() || v; // la página lo ha cambiado mientras se abría
+    if (!v.parentNode) { pw.close(); return; }
 
     const d = pw.document;
     d.title = 'PiPJ';
     d.documentElement.style.cssText = 'background:#000;';
     d.body.style.cssText = 'margin:0;width:100vw;height:100vh;overflow:hidden;background:#000;position:relative;user-select:none;-webkit-user-select:none;';
-    v.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;max-width:none;max-height:none;margin:0;object-fit:contain;background:#000;transform:none;';
-    v.controls = false;
-    d.body.append(v);
-    if (sonando && v.paused) v.play().catch(() => {});
+    const raiz = d.createElement('div');
+    raiz.id = 'pipj';
+    raiz.style.cssText = 'position:fixed;inset:0;';
+    const sombra = raiz.attachShadow({ mode: 'open' });
+    sombra.adoptedStyleSheets = [hoja(pw, CSS_SOMBRA)];
+    d.adoptedStyleSheets = [hoja(pw, CSS_DOCUMENTO)];
+    d.body.append(raiz);
 
+    st = {
+      v: null, pw, raiz, sombra, marca: null, nativo: false, pausadoAlEsconder: false,
+      ac: new AbortController(), acV: null,
+      hueco: 0,             // área que ocupaba el vídeo en la página
+      preferencias: { vel: v.playbackRate, velElegida: false, vol: v.volume, mudo: v.muted, volElegido: false },
+      gestoPagina: 0,       // último clic o tecla del usuario en la página
+      inicios: new WeakMap() // vídeo de la página -> cuándo empezó a reproducirse
+    };
     st.ui = montarUI(st);
+    ponerVideo(v);
+    vigilarPagina(st);
 
-    pw.addEventListener('pagehide', restaurar, { once: true });
+    pw.addEventListener('pagehide', () => restaurar(pw), { once: true });
     let tRes = null;
     pw.addEventListener('resize', () => {
       pw.clearTimeout(tRes);
@@ -155,18 +201,190 @@
     pw.setTimeout(() => enviar({ tipo: 'pip-abierto', rect: rectDe(pw), nativo: false }), 250);
   }
 
-  function restaurar() {
-    if (!st || st.nativo) return;
-    const { v, marca } = st;
-    const sonando = !v.paused;
-    st.ui?.destruir();
-    if (marca.parentNode) marca.parentNode.insertBefore(v, marca);
-    marca.remove();
-    if (st.estilo == null) v.removeAttribute('style'); else v.style.cssText = st.estilo;
-    v.controls = st.controles;
-    st = null;
-    if (sonando && v.paused && v.isConnected) v.play().catch(() => {});
+  function restaurar(pw) {
+    if (!st || st.nativo || (pw && st.pw !== pw)) return;
+    const s = st;
+    const sonando = !s.v.paused;
+    st = null; // desde aquí, nada de lo que se mueva cuenta como cosa de la página
+    s.ac.abort();
+    s.acV?.abort();
+    s.ui.destruir();
+    soltarVideo(s.v, s.marca, s.quitado);
+    if (sonando && s.v.paused && s.v.isConnected) s.v.play().catch(() => {});
     enviar({ tipo: 'pip-cerrado' });
+  }
+
+  // ---------- El vídeo de la ventana ----------
+
+  /** Mete un vídeo de la página en la ventana y deja una marca en su sitio. */
+  function ponerVideo(v) {
+    const sonando = !v.paused;
+    st.hueco = areaDe(v);
+    st.marca = document.createComment('pipj');
+    v.parentNode.insertBefore(st.marca, v);
+    st.v = v;
+    st.quitado = false;
+    st.raiz.append(v);
+    if (sonando && v.paused) v.play().catch(() => {});
+    engancharVideo(v);
+  }
+
+  /** Devuelve un vídeo a su marca. Si la página ya no lo quiere, se suelta en silencio. */
+  function soltarVideo(v, marca, quitado) {
+    if (!quitado && marca.parentNode) marca.parentNode.insertBefore(v, marca);
+    else if (!v.isConnected || v.ownerDocument !== document) v.remove();
+    marca.remove();
+    if (!v.isConnected) v.pause(); // fuera de la página seguiría sonando sin que se vea
+  }
+
+  /** Cambia el vídeo de la ventana por otro de la página, sin cerrarla. */
+  function cambiarVideo(nuevo) {
+    const { v: viejo, marca, quitado } = st;
+    const pref = st.preferencias;
+    st.acV.abort();
+    ponerVideo(nuevo);
+    if (!viejo.paused) viejo.pause(); // que no suenen los dos
+    soltarVideo(viejo, marca, quitado);
+    // Es otro elemento: no ha heredado ni la velocidad ni el volumen.
+    pref.velElegida = pref.volElegido = true;
+    aplicarPreferencias();
+    st.ui.refrescar();
+  }
+
+  function engancharVideo(v) {
+    st.acV = new AbortController();
+    const sig = { signal: st.acV.signal };
+    const s = st;
+    Object.assign(s, { pausaUsuario: false, paradoDesde: 0, tiempo: -1, cargando: false, asentado: 0, reposiciones: 0 });
+    const cargar = () => { s.cargando = true; s.pausaUsuario = false; s.reposiciones = 0; };
+    v.addEventListener('emptied', cargar, sig);
+    v.addEventListener('loadstart', cargar, sig);
+    v.addEventListener('loadedmetadata', aplicarPreferencias, sig);
+    v.addEventListener('playing', () => {
+      if (s.cargando) { s.cargando = false; s.asentado = Date.now() + 2000; }
+      aplicarPreferencias();
+    }, sig);
+    v.addEventListener('play', () => { s.pausaUsuario = false; }, sig);
+    v.addEventListener('ratechange', alCambiarVelocidad, sig);
+    v.addEventListener('volumechange', alCambiarVolumen, sig);
+    s.ui.conectar(v, sig);
+  }
+
+  // Lo que se elige en la ventana manda sobre lo que la página reponga con cada vídeo. Con
+  // tope: si la página insiste, gana ella y no se quedan peleando.
+  const estrenando = () => st.cargando || Date.now() < st.asentado;
+  const reponer = () => ++st.reposiciones <= 12;
+
+  function aplicarPreferencias() {
+    const { v, preferencias: p } = st;
+    if (p.velElegida && v.playbackRate !== p.vel && reponer()) v.playbackRate = p.vel;
+    if (p.volElegido && (v.volume !== p.vol || v.muted !== p.mudo) && reponer()) { v.volume = p.vol; v.muted = p.mudo; }
+  }
+
+  function alCambiarVelocidad() {
+    const { v, preferencias: p } = st;
+    if (v.playbackRate === p.vel) return;
+    // Fuera de una carga, un cambio justo después de un gesto en la página es del usuario.
+    const suyo = !estrenando() && Date.now() - st.gestoPagina < 2000;
+    if (p.velElegida && !suyo && reponer()) v.playbackRate = p.vel;
+    else if (!estrenando()) p.vel = v.playbackRate;
+  }
+
+  function alCambiarVolumen() {
+    const { v, preferencias: p } = st;
+    if (v.volume === p.vol && v.muted === p.mudo) return;
+    if (estrenando()) { if (p.volElegido) aplicarPreferencias(); return; }
+    p.vol = v.volume;
+    p.mudo = v.muted;
+  }
+
+  // ---------- Si la página cambia de reproductor ----------
+
+  const HUECO_MINIMO = 0.4;   // un vídeo principal ocupa al menos esta parte de lo que ocupaba el otro
+  const ANUNCIO_MAX_S = 90;   // uno más corto encima de otro en pausa será un anuncio
+  const NOMBRE_ANUNCIO = /(^|[-_\s])(ads?|advert\w*|anuncios?|publicidad|vast|ima|preroll|midroll)([-_\s]|$)/i;
+
+  function vigilarPagina(s) {
+    const sig = { signal: s.ac.signal, capture: true };
+    const gesto = (e) => { if (e.isTrusted) s.gestoPagina = Date.now(); };
+    window.addEventListener('pointerdown', gesto, sig);
+    window.addEventListener('keydown', gesto, sig);
+    // Los eventos de los vídeos no suben, pero sí se ven al capturar.
+    document.addEventListener('play', (e) => { s.inicios.set(e.target, Date.now()); }, sig);
+    for (const v of videos()) if (!v.paused) s.inicios.set(v, Date.now());
+    // Si la página se va con la ventana abierta, el navegador la cierra: que el fondo se entere.
+    window.addEventListener('pagehide', () => restaurar(), sig);
+
+    s.retomas = [];
+    const obs = new MutationObserver(() => { if (st === s) comprobarSitio(); });
+    obs.observe(s.raiz, { childList: true });
+    const t = s.pw.setInterval(() => { if (st === s) revisar(); }, 250);
+    s.ac.signal.addEventListener('abort', () => { obs.disconnect(); s.pw.clearInterval(t); });
+  }
+
+  /** ¿Sigue el vídeo en la ventana? La página puede llevárselo o tirarlo. */
+  function comprobarSitio() {
+    const { v, marca } = st;
+    if (v.parentNode === st.raiz) return;
+    if (!v.isConnected) { st.quitado = true; return; } // tirado: revisar() buscará otro
+    // Lo ha recolocado en la página: se vuelve a traer desde su sitio nuevo.
+    const ahora = Date.now();
+    st.retomas = st.retomas.filter((t) => ahora - t < 10000);
+    st.retomas.push(ahora);
+    if (st.retomas.length > 5) { st.quitado = true; cerrar(); return; } // la página insiste: es suyo
+    st.acV.abort();
+    marca.remove();
+    ponerVideo(v);
+    st.ui.refrescar();
+  }
+
+  /** Cada cuarto de segundo: si el vídeo de la ventana se ha acabado y hay otro principal, se cambia. */
+  function revisar() {
+    const { v } = st;
+    const ahora = Date.now();
+    const agotado = st.quitado || !st.marca.isConnected || v.ended || v.networkState === 0 || v.networkState === 3;
+    const avanza = !v.paused && v.currentTime !== st.tiempo;
+    st.tiempo = v.currentTime;
+    if (avanza && !st.quitado && st.marca.isConnected) { st.paradoDesde = 0; return; }
+    if (!st.paradoDesde) st.paradoDesde = ahora;
+    if (!agotado && (st.pausaUsuario || st.pausadoAlEsconder)) return;
+    const paciencia = agotado ? 400 : v.paused ? 1500 : 3000;
+    if (ahora - st.paradoDesde < paciencia) return;
+    const nuevo = sustituto(agotado);
+    if (nuevo) cambiarVideo(nuevo);
+  }
+
+  /** El vídeo principal que la página está reproduciendo en lugar del de la ventana, si lo hay. */
+  function sustituto(agotado) {
+    let mejor = null, area = Math.max(2000, st.hueco * HUECO_MINIMO);
+    for (const c of videos()) {
+      if (c === st.v || c.paused || c.ended || c.readyState < 2) continue;
+      const a = areaDe(c);
+      if (a < area) continue;
+      if (c.muted && c.loop && !(st.v.muted && st.v.loop)) continue; // miniaturas y fondos
+      if ((st.inicios.get(c) ?? Infinity) < st.paradoDesde - 5000) continue; // ya estaba antes: no es el siguiente
+      if (c.duration <= ANUNCIO_MAX_S && ((!agotado && tapaElSitio(c)) || pareceAnuncio(c))) continue;
+      mejor = c;
+      area = a;
+    }
+    return mejor;
+  }
+
+  /** ¿Está encima del sitio del que salió el vídeo de la ventana? */
+  function tapaElSitio(c) {
+    const padre = st.marca.parentElement;
+    if (!padre) return false;
+    const a = c.getBoundingClientRect(), b = padre.getBoundingClientRect();
+    const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+    const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+    return x > 0 && y > 0 && x * y > 0.5 * a.width * a.height;
+  }
+
+  function pareceAnuncio(c) {
+    for (let e = c, i = 0; e && i < 4; e = e.parentElement, i++) {
+      if (NOMBRE_ANUNCIO.test(`${e.id} ${e.getAttribute('class') || ''}`)) return true;
+    }
+    return false;
   }
 
   async function abrirNativo(v) {
@@ -190,16 +408,25 @@
     osd(`${s > 0 ? '+' : '−'}${Math.abs(s)} s`);
   }
 
+  // Lo que se elige aquí se recuerda, para que siga igual en el siguiente vídeo.
+  function ponerVolumen(vol, mudo) {
+    const v = st.v;
+    if (st.preferencias) Object.assign(st.preferencias, { vol, mudo, volElegido: true });
+    v.muted = mudo;
+    v.volume = vol;
+  }
+
   function volumen(delta) {
     const v = st.v;
-    v.muted = false;
-    v.volume = Math.min(1, Math.max(0, Math.round((v.volume + delta) * 100) / 100));
+    ponerVolumen(Math.min(1, Math.max(0, Math.round((v.volume + delta) * 100) / 100)), false);
     osd(`Vol ${Math.round(v.volume * 100)} %`);
   }
 
   function velocidad(delta, fija) {
     const v = st.v;
-    v.playbackRate = fija ?? Math.min(3, Math.max(0.25, Math.round((v.playbackRate + delta) * 100) / 100));
+    const vel = fija ?? Math.min(3, Math.max(0.25, Math.round((v.playbackRate + delta) * 100) / 100));
+    if (st.preferencias) Object.assign(st.preferencias, { vel, velElegida: true });
+    v.playbackRate = vel;
     osd(fmtVel(v.playbackRate));
   }
 
@@ -230,7 +457,8 @@
     const v = st.v;
     switch (nombre) {
       case 'playPausa':
-        if (v.paused) v.play().catch(() => {}); else v.pause();
+        if (v.paused) v.play().catch(() => {});
+        else { st.pausaUsuario = true; v.pause(); }
         osd(v.paused ? 'Pausa' : 'Reproduciendo');
         break;
       case 'atras': saltar(-cfg.pasoSegundos); break;
@@ -238,7 +466,7 @@
       case 'volMas': volumen(+cfg.pasoVolumen / 100); break;
       case 'volMenos': volumen(-cfg.pasoVolumen / 100); break;
       case 'silencio':
-        v.muted = !v.muted;
+        ponerVolumen(v.volume, !v.muted);
         osd(v.muted ? 'Silencio' : `Vol ${Math.round(v.volume * 100)} %`);
         break;
       case 'velMas': velocidad(+0.25); break;
@@ -306,10 +534,10 @@
   };
 
   function montarUI(s) {
-    const { v, pw } = s;
+    // El vídeo puede cambiar con la ventana abierta: siempre se lee de s.v.
+    const { pw } = s;
     const d = pw.document;
-    const ac = new AbortController();
-    const sig = { signal: ac.signal };
+    const sig = { signal: s.ac.signal };
     const FUENTE = 'system-ui,"Segoe UI",sans-serif';
     const ACENTO = '#5b9cff';
 
@@ -382,7 +610,11 @@
     fila.append(bAtras, bPlay, bAdelante, tiempo, hueco, bMute, volWrap, bFiltro, bVel, bVolver);
     barra.append(progWrap, fila);
 
-    d.body.append(capaBlur, capaFiltro, capa, cajaOsd, barra);
+    // El hueco del vídeo, con todo lo que va encima. El <video> entra por el <slot>.
+    const caja = h('div', 'position:absolute;inset:0;overflow:hidden;background:#000;');
+    caja.dataset.pipj = 'caja';
+    caja.append(d.createElement('slot'), capaBlur, capaFiltro, capa, cajaOsd, barra);
+    s.sombra.append(caja);
 
     // Arrastre genérico (progreso y volumen)
     const arrastre = (zona, alMover) => {
@@ -397,7 +629,7 @@
     };
 
     const rango = () => {
-      const dur = v.duration, sk = v.seekable;
+      const { duration: dur, seekable: sk } = s.v;
       if (isFinite(dur)) return [0, dur];
       if (sk && sk.length) return [sk.start(0), sk.end(sk.length - 1)];
       return null;
@@ -410,12 +642,11 @@
     const progArrastrando = arrastre(progWrap, (x) => {
       const rg = rango();
       if (!rg) return;
-      v.currentTime = rg[0] + fraccion(pista, x) * (rg[1] - rg[0]);
+      s.v.currentTime = rg[0] + fraccion(pista, x) * (rg[1] - rg[0]);
       refrescar();
     });
     const volArrastrando = arrastre(volWrap, (x) => {
-      v.muted = false;
-      v.volume = Math.round(fraccion(volPista, x) * 100) / 100;
+      ponerVolumen(Math.round(fraccion(volPista, x) * 100) / 100, false);
       refrescar();
     });
 
@@ -425,7 +656,7 @@
       const rg = rango();
       if (!rg) return;
       const f = fraccion(pista, e.clientX);
-      tip.textContent = isFinite(v.duration) ? fmt(rg[0] + f * (rg[1] - rg[0])) : `−${fmt((1 - f) * (rg[1] - rg[0]))}`;
+      tip.textContent = isFinite(s.v.duration) ? fmt(rg[0] + f * (rg[1] - rg[0])) : `−${fmt((1 - f) * (rg[1] - rg[0]))}`;
       tip.style.left = `${f * 100}%`;
       tip.style.display = 'block';
     }, sig);
@@ -462,7 +693,7 @@
     // Autoocultar
     let tOcultar = null, encima = false;
     const ocultar = () => {
-      if (encima || v.paused || progArrastrando() || volArrastrando()) return;
+      if (encima || s.v.paused || progArrastrando() || volArrastrando()) return;
       barra.style.opacity = '0';
       d.body.style.cursor = 'none';
     };
@@ -490,6 +721,8 @@
     // Refresco de estado
     let ultimoPlay = null, ultimoMudo = null;
     function refrescar() {
+      const v = s.v;
+      if (!v) return;
       const dur = v.duration;
       const rg = rango();
       const vivo = dur === Infinity;
@@ -499,9 +732,8 @@
         lleno.style.width = `${f * 100}%`;
         punto.style.left = `${f * 100}%`;
       }
-      if (isFinite(dur) && dur > 0 && v.buffered.length) {
-        cargado.style.width = `${Math.min(100, (v.buffered.end(v.buffered.length - 1) / dur) * 100)}%`;
-      }
+      cargado.style.width = isFinite(dur) && dur > 0 && v.buffered.length
+        ? `${Math.min(100, (v.buffered.end(v.buffered.length - 1) / dur) * 100)}%` : '0';
       tiempo.textContent = vivo ? '● EN DIRECTO' : isNaN(dur) ? '' : `${fmt(v.currentTime)} / ${fmt(dur)}`;
       if (ultimoPlay !== v.paused) { ultimoPlay = v.paused; bPlay.replaceChildren(icono(v.paused ? P.play : P.pausa)); }
       const mudo = v.muted || v.volume === 0;
@@ -517,10 +749,15 @@
       bAtras.lastChild.textContent = paso;
       bAdelante.firstChild.textContent = paso;
     }
-    for (const ev of ['timeupdate', 'progress', 'volumechange', 'ratechange', 'play', 'pause', 'durationchange', 'loadedmetadata', 'seeked']) {
-      v.addEventListener(ev, refrescar, sig);
+    /** Ata la interfaz a un vídeo. La señal se corta cuando se cambia por otro. */
+    function conectar(v, sigVideo) {
+      for (const ev of ['timeupdate', 'progress', 'volumechange', 'ratechange', 'play', 'pause', 'durationchange', 'loadedmetadata', 'seeked', 'emptied', 'ended']) {
+        v.addEventListener(ev, refrescar, sigVideo);
+      }
+      v.addEventListener('pause', mostrar, sigVideo);
+      refrescar();
+      mostrar();
     }
-    v.addEventListener('pause', mostrar, sig);
 
     function osdTexto(t) {
       cajaOsd.textContent = t;
@@ -530,17 +767,14 @@
     }
 
     adaptar();
-    refrescar();
-    mostrar();
 
     return {
       osd: osdTexto,
       refrescar,
+      conectar,
       destruir() {
-        ac.abort();
         pw.clearTimeout(tOcultar);
         pw.clearTimeout(tOsd);
-        capaBlur.remove(); capaFiltro.remove(); capa.remove(); cajaOsd.remove(); barra.remove();
       }
     };
   }
