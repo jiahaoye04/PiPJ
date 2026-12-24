@@ -1,7 +1,7 @@
 // PiPJ — valores por defecto y utilidades compartidas (fondo, página y opciones).
 // Se asigna a globalThis para que inyectarlo dos veces no rompa nada.
 
-globalThis.PIPJ_VERSION = '2.1.0';
+globalThis.PIPJ_VERSION = '2.2.0';
 
 globalThis.PIPJ_DEFAULTS = {
   // Atajo dentro de la pestaña (abre / cierra la ventana flotante)

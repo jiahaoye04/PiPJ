@@ -449,7 +449,7 @@
     st.acV = new AbortController();
     const sig = { signal: st.acV.signal };
     const s = st;
-    Object.assign(s, { pausaUsuario: false, paradoDesde: 0, tiempo: -1, cargando: false, asentado: 0, reposiciones: 0 });
+    Object.assign(s, { pausaUsuario: false, paradoDesde: 0, busqueda: 0, tiempo: -1, cargando: false, asentado: 0, reposiciones: 0 });
     const cargar = () => { s.cargando = true; s.pausaUsuario = false; s.reposiciones = 0; };
     v.addEventListener('emptied', cargar, sig);
     v.addEventListener('loadstart', cargar, sig);
@@ -545,6 +545,9 @@
     if (!agotado && (st.pausaUsuario || st.pausadoAlEsconder)) return;
     const paciencia = agotado ? 400 : v.paused ? 1500 : 3000;
     if (ahora - st.paradoDesde < paciencia) return;
+    // Recorrer la página cuesta: si no aparece ninguno enseguida, se mira una vez por segundo.
+    if (ahora - st.paradoDesde > 10000 && ahora - st.busqueda < 1000) return;
+    st.busqueda = ahora;
     const nuevo = sustituto(agotado);
     if (nuevo) cambiarVideo(nuevo);
   }
@@ -567,7 +570,8 @@
 
   /** ¿Está encima del sitio del que salió el vídeo de la ventana? */
   function tapaElSitio(c) {
-    const padre = st.marca.parentElement;
+    let padre = st.marca.parentElement;
+    while (padre && !areaDe(padre)) padre = padre.parentElement; // sin el vídeo, su contenedor puede quedarse en nada
     if (!padre) return false;
     const a = c.getBoundingClientRect(), b = padre.getBoundingClientRect();
     const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
