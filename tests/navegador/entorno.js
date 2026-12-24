@@ -27,7 +27,7 @@ async function hasta(fn, que, ms = 6000) {
     if (ultimo) return ultimo;
     await espera(80);
   } while (Date.now() < fin);
-  assert.fail(`No ha llegado a pasar: ${que}`);
+  assert.fail(`No ha llegado a pasar: ${typeof que === 'function' ? que() : que}`);
 }
 
 function servidor() {

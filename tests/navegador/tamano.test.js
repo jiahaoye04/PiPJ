@@ -23,9 +23,11 @@ function dentroDePantalla(m) {
 /** Cambia de vídeo y espera a que la ventana tome su proporción. */
 async function pasarA(e, video, r) {
   await e.web(`siguiente('${video}')`);
-  await hasta(async () => { const m = await medidas(e); return m.video.src === video && Math.abs(ratio(m) / r - 1) < 0.012; }, `la ventana toma la proporción de ${video}`);
+  let m;
+  await hasta(async () => { m = await medidas(e); return m.video.src === video && Math.abs(ratio(m) / r - 1) < 0.012; },
+    () => `la ventana toma la proporción de ${video}: ${JSON.stringify(m)}`);
   await espera(600);
-  const m = await enteroYcentrado(e, video);
+  m = await enteroYcentrado(e, video);
   dentroDePantalla(m);
   return m;
 }

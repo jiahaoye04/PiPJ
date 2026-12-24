@@ -461,8 +461,10 @@ class Ventana:
                 if self.abierta:  # recién abierta: se aplica en cuanto aparezca
                     self.pendiente = {"w": w, "h": h, "marco_w": marco_w, "marco_h": marco_h}
             return
+        antes = rect_de(hwnd)
         self.aplicar(hwnd, w, h, marco_w, marco_h)
         l, t, r, b = rect_de(hwnd)
+        log("ajuste: %s -> pedido %sx%s, queda %s" % (antes, w, h, (l, t, r, b)))
         enviar({"type": "ajustado", "w": r - l, "h": b - t})
 
     def ensanchar(self, mas, ancla):
