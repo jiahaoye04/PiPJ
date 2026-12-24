@@ -126,3 +126,23 @@ prueba('pero si pulsa «siguiente» en la página, la ventana sí va con el nuev
   await espera(3000);
   assert.equal((await medidas(e)).video.src, 'clasico');
 });
+
+prueba('pausado en la ventana y recolocado por la web: sigue siendo una pausa del usuario', {}, async (e) => {
+  await abrir(e);
+  await e.ventana.keyboard.press('k');
+  await e.web(`(document.getElementById('lateral').append(video), 0)`);
+  await espera(500);
+  await e.web(`(caja.append(crear('ancho')), arrancar(caja.querySelector('video')), 0)`);
+  await espera(3000);
+  assert.equal((await medidas(e)).video.src, 'horizontal');
+});
+
+prueba('una web que no para de poner cosas junto al vídeo no bloquea nada ni lo tapa', {}, async (e) => {
+  await abrir(e);
+  await e.web(`(() => { const d = document.createElement('div'); d.id = 'capa'; d.style.cssText = 'position:absolute;inset:0;background:#f0f;z-index:9';
+    const poner = () => { if (d.parentNode !== video.parentNode) video.after(d); }; new MutationObserver(poner).observe(caja, { childList: true }); poner(); setInterval(poner, 50); })()`);
+  await espera(2500);
+  await enteroYcentrado(e, 'con una capa insistente');
+  await cerrar(e);
+  assert.deepEqual(await e.web(`[video.parentElement.id, document.getElementById('capa').parentElement.id, video.paused]`), ['reproductor', 'reproductor', false]);
+});

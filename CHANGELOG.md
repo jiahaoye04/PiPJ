@@ -21,6 +21,8 @@
 - Pulsar `Alt+P` dos veces muy seguidas podía dejar el vídeo a medias entre la página y la ventana.
 - Si la página se recargaba con la ventana abierta, el programa de apoyo seguía creyendo que existía.
 - Si la web tiraba su vídeo con la ventana abierta, al cerrar podía quedar sonando sin verse.
+- Si la web sustituía su vídeo con la ventana abierta, el nuevo podía perderse al cerrar.
+- Si la web quitaba su vídeo y lo volvía a poner, la ventana se quedaba en negro.
 
 ### Notas técnicas
 - Primeras pruebas automáticas: `unittest` para el programa de apoyo y un navegador de verdad con la extensión cargada. Pasan en Windows en cada PR.

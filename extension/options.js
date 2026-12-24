@@ -10,9 +10,9 @@ const AJUSTES = [
   ['pausarAlEsconder', 'Pausar al esconder (y reanudar al mostrar)', 'check'],
   ['pasoSegundos', 'Salto adelante / atrás (s)', 'num', 1, 120],
   ['pasoVolumen', 'Paso de volumen (%)', 'num', 1, 50],
-  ['tam1', 'Tamaño rápido 1 (% del ancho de pantalla)', 'num', 10, 90],
-  ['tam2', 'Tamaño rápido 2 (% del ancho de pantalla)', 'num', 10, 90],
-  ['tam3', 'Tamaño rápido 3 (% del ancho de pantalla)', 'num', 10, 90],
+  ['tam1', 'Tamaño rápido 1 (lado largo, % del ancho de pantalla)', 'num', 10, 90],
+  ['tam2', 'Tamaño rápido 2 (lado largo, % del ancho de pantalla)', 'num', 10, 90],
+  ['tam3', 'Tamaño rápido 3 (lado largo, % del ancho de pantalla)', 'num', 10, 90],
   ['ocultarControlesMs', 'Ocultar controles tras (ms sin mover el ratón)', 'num', 500, 10000],
   ['desenfoqueFiltro', 'Desenfoque con el filtro negro (px, 0 = sin desenfoque)', 'num', 0, 10]
 ];

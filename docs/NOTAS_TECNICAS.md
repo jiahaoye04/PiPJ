@@ -34,11 +34,26 @@ aunque la pestaña esté detrás). Solo busca otro vídeo si el de la ventana no
 | En pausa, y no la ha puesto el usuario en la ventana | 1,5 s |
 | Reproduciéndose pero sin avanzar | 3 s |
 
-El sustituto debe estar reproduciéndose, ocupar al menos el 40 % de lo que ocupaba el otro en la
-página y haber empezado alrededor de cuando se paró. Se descartan los que van en bucle y sin
+El sustituto debe estar reproduciéndose, haber empezado alrededor de cuando se paró el otro y llenar
+al menos el 60 % del ancho o del alto que llenaba. Comparar solo las áreas dejaba fuera los
+verticales: en el mismo reproductor, un 9:16 ocupa un tercio que un 16:9. Si la página ha tirado el
+viejo, el nuevo puede ser más pequeño, salvo que no tenga sonido (vistas previas). Se descartan los que van en bucle y sin
 sonido (miniaturas), los de 90 s o menos que se ponen encima de un vídeo en pausa (anuncios) y los
 cortos cuyo contenedor se llama como un anuncio. Los números son a ojo: si una web real se
 escapa, se tocan ahí.
+
+Si el usuario pausa desde la página (la pausa llega justo después de un clic o una tecla), solo se
+cambia a un vídeo que arranque con otro gesto suyo, como «siguiente», o que ocupe el sitio del que
+estaba.
+
+**La página no sabe que su vídeo se ha ido.** Para ella, `video.parentNode` es ahora `#pipj`, y todo
+lo que haga «al lado» del vídeo cae en la ventana. `comprobarSitio()` lo ordena en cuanto pasa:
+
+- `video.replaceWith(nuevo)` y parecidos: el nuevo se adopta como vídeo de la ventana y hereda la
+  marca del viejo.
+- Cualquier otra cosa (capas, un envoltorio, un segundo vídeo) se lleva junto a la marca, en su
+  orden. Al cerrar se vuelve a mirar, para que nada se pierda con la ventana.
+- Quitar el vídeo y volver a ponerlo un rato después: se vuelve a traer.
 
 Si la página recoloca su propio `<video>`, se vuelve a traer desde el sitio nuevo. Con un tope de
 5 veces en 10 s: si insiste, es suyo y la ventana se cierra.
@@ -114,12 +129,16 @@ Pixel art definitivo: no se redibuja ni se suaviza. El 16 y el 32 están dibujad
 - En Windows usa el programa de apoyo real y pulsa los atajos con el teclado del sistema. En
   Linux, `apoyo_linux.py` es el mismo programa con las llamadas a Windows cambiadas por X11.
 - `PIPJ_EXTENSION=<carpeta>` pasa las mismas pruebas a otra versión. Con la 2.1.0 fallan.
+- `reemplazos.test.js` reúne lo que la web puede hacerle a su vídeo con la ventana abierta.
 - El `evaluate()` de Playwright cuenta como gesto del usuario. Lo que hace la web va por
   `e.web()`, que no lo simula.
 
 ## Pendiente / ideas
 
 - Subtítulos que la web dibuja fuera del `<video>` (YouTube): habría que copiarlos a la ventana.
+- «Pausar al esconder»: si se cierra la ventana escondida, el vídeo vuelve a la página en pausa.
+  Habría que decidir si debe seguir.
+- Las teclas multimedia del teclado pausan sin que PiPJ sepa que ha sido el usuario.
 - Interfaz en inglés: hoy solo el README está traducido.
 - Mientras la página no tiene ningún vídeo que enseñar, la ventana se queda en negro: podría
   decirlo.
