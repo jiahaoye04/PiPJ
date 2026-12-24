@@ -85,8 +85,10 @@ Un programa de apoyo 2.1 no conoce `pip-tamano` y no hace nada; una extensión 2
   se mueve. Así el vídeo no da un salto entre que cambia la ventana y que se recoloca la página.
 - La página no puede mover la ventana (`moveBy()` no hace nada). Junto al borde derecho, y sin
   programa de apoyo, ensancharla la empujaría a la izquierda y no volvería: ahí sale encima.
-- `resizeBy()` encoge la ventana entera si pasa de un cuarto de la pantalla. Antes de llamarla se
+- `resizeTo()` encoge la ventana entera si pasa de un cuarto de la pantalla. Antes de llamarla se
   comprueba que cabe.
+- Con la pantalla escalada, `resizeTo()` redondea hacia arriba: abrir y cerrar la chuleta sumaba un
+  píxel cada vez. Se parte siempre de la primera medida (`st.previa`).
 - `PIPJ_ACCIONES` (`defaults.js`) es el único sitio con los nombres y las teclas. De ahí salen el
   teclado de la ventana, la chuleta, los títulos de los botones y la lista de Opciones.
 
