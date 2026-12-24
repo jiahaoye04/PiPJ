@@ -39,6 +39,13 @@ jobs:
           npm ci
           npx playwright install chromium --no-shell
 
+      # La pantalla de la máquina es de 1024 × 768 y las ventanas de prueba no caben con holgura
+      - name: Pantalla de 1920 × 1080
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen
+
       - name: Navegador
         working-directory: tests/navegador
         env:
