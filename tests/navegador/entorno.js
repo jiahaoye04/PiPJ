@@ -55,7 +55,7 @@ function servidor() {
 }
 
 /** Abre el navegador con PiPJ y la página de pruebas. */
-async function preparar({ apoyo = false, video = 'horizontal', args = [], local = {}, sync = {} } = {}) {
+async function preparar({ apoyo = false, ocupado = '', video = 'horizontal', args = [], local = {}, sync = {} } = {}) {
   const srv = await servidor();
   const perfil = fs.mkdtempSync(path.join(os.tmpdir(), 'pipj-'));
   const ordenes = path.join(perfil, 'ordenes');
@@ -63,7 +63,7 @@ async function preparar({ apoyo = false, video = 'horizontal', args = [], local 
   const ctx = await chromium.launchPersistentContext(perfil, {
     headless: false,
     viewport: null,
-    env: { ...process.env, PIPJ_ORDENES: ordenes },
+    env: { ...process.env, PIPJ_ORDENES: ordenes, PIPJ_OCUPADO: ocupado },
     args: [`--disable-extensions-except=${EXTENSION}`, `--load-extension=${EXTENSION}`,
       '--autoplay-policy=no-user-gesture-required', ...args]
   });
