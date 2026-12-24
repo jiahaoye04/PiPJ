@@ -1,0 +1,78 @@
+# En cada PR, y al subir algo a main o a una rama de versión: las pruebas del programa de apoyo
+# y las del navegador, en Windows, con la extensión cargada y el programa de apoyo de verdad.
+# Las capturas quedan como artefacto.
+name: Pruebas
+
+on:
+  pull_request:
+  push:
+    branches: [main, "release/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pruebas-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+
+      # Sin PYTHONUTF8: con la codificación de serie de Windows, como en un equipo normal
+      - name: Programa de apoyo
+        run: python -m unittest
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Preparar el navegador
+        working-directory: tests/navegador
+        run: |
+          npm ci
+          npx playwright install chromium --no-shell
+
+      # La pantalla de la máquina es de 1024 × 768 y las ventanas de prueba no caben con holgura
+      - name: Pantalla de 1920 × 1080
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Add-Type -AssemblyName System.Windows.Forms
+          [System.Windows.Forms.Screen]::PrimaryScreen
+
+      - name: Navegador
+        timeout-minutes: 15
+        working-directory: tests/navegador
+        env:
+          PIPJ_CAPTURAS: capturas
+        run: npm test
+
+      # Con la escala de verdad, no con un parámetro del navegador
+      - name: Navegador, con la pantalla al 150 %
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        working-directory: tests/navegador
+        env:
+          PIPJ_CAPTURAS: capturas/150
+        run: |
+          python escala.py 150
+          if ($LASTEXITCODE) { exit 1 }
+          npm test
+
+      - name: Registro del programa de apoyo
+        if: always()
+        shell: bash
+        run: tail -n 200 host/pipj_host.log || true
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: capturas
+          path: tests/navegador/capturas/
+          if-no-files-found: ignore

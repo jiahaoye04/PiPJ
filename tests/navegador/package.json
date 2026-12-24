@@ -1,0 +1,11 @@
+{
+  "name": "pipj-pruebas",
+  "private": true,
+  "description": "Pruebas de PiPJ con un navegador de verdad. Nada de esto se instala con PiPJ.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1"
+  },
+  "devDependencies": {
+    "playwright": "1.63.0"
+  }
+}

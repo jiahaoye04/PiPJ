@@ -3,40 +3,21 @@
 const D = globalThis.PIPJ_DEFAULTS;
 const $ = (id) => document.getElementById(id);
 
-const ATAJOS = [
-  ['atajoPestana', 'Abrir / cerrar en la pestaña', 'pestaña'],
-  ['atajoEsconder', 'Esconder / mostrar la ventana', 'global'],
-  ['atajoVolMas', 'Subir volumen', 'global'],
-  ['atajoVolMenos', 'Bajar volumen', 'global'],
-  ['atajoAtras', 'Retroceder', 'global'],
-  ['atajoAdelante', 'Avanzar', 'global'],
-  ['atajoPlayPausa', 'Play / pausa', 'global'],
-  ['atajoTam1', 'Tamaño rápido 1', 'global'],
-  ['atajoTam2', 'Tamaño rápido 2', 'global'],
-  ['atajoTam3', 'Tamaño rápido 3', 'global'],
-  ['atajoFiltroMas', 'Filtro negro: más oscuro', 'global'],
-  ['atajoFiltroMenos', 'Filtro negro: menos oscuro', 'global'],
-  ['atajoFiltroOnOff', 'Filtro negro: activar / desactivar', 'global']
-];
+// [clave, nombre, dónde vale]
+const ATAJOS = Object.values(globalThis.PIPJ_ACCIONES).filter((a) => a.atajo).map((a) => [a.atajo, a.nombre, a.ambito || 'global']);
 
 const AJUSTES = [
   ['pausarAlEsconder', 'Pausar al esconder (y reanudar al mostrar)', 'check'],
   ['pasoSegundos', 'Salto adelante / atrás (s)', 'num', 1, 120],
   ['pasoVolumen', 'Paso de volumen (%)', 'num', 1, 50],
-  ['tam1', 'Tamaño rápido 1 (% del ancho de pantalla)', 'num', 10, 90],
-  ['tam2', 'Tamaño rápido 2 (% del ancho de pantalla)', 'num', 10, 90],
-  ['tam3', 'Tamaño rápido 3 (% del ancho de pantalla)', 'num', 10, 90],
+  ['tam1', 'Tamaño rápido 1 (lado largo, % del ancho de pantalla)', 'num', 10, 90],
+  ['tam2', 'Tamaño rápido 2 (lado largo, % del ancho de pantalla)', 'num', 10, 90],
+  ['tam3', 'Tamaño rápido 3 (lado largo, % del ancho de pantalla)', 'num', 10, 90],
   ['ocultarControlesMs', 'Ocultar controles tras (ms sin mover el ratón)', 'num', 500, 10000],
   ['desenfoqueFiltro', 'Desenfoque con el filtro negro (px, 0 = sin desenfoque)', 'num', 0, 10]
 ];
 
 const ACCION_DE_CLAVE = Object.fromEntries(Object.entries(globalThis.PIPJ_ATAJOS_GLOBALES).map(([a, c]) => [c, a]));
-
-const CODIGO_A_NOMBRE = {
-  Space: 'Espacio', ArrowUp: 'Arriba', ArrowDown: 'Abajo', ArrowLeft: 'Izquierda', ArrowRight: 'Derecha',
-  Home: 'Inicio', End: 'Fin', PageUp: 'RePag', PageDown: 'AvPag', Insert: 'Insert', Delete: 'Supr',
-  Equal: 'Más', NumpadAdd: 'Más', Minus: 'Menos', NumpadSubtract: 'Menos'
-};
 
 const estiloInput = 'width:100%;box-sizing:border-box;background:#0f1115;color:#e7e9ee;border:1px solid #333a4a;border-radius:8px;padding:6px 10px;font:inherit;font-size:13px;outline:none;';
 
@@ -70,7 +51,7 @@ function nombreDesdeEvento(e) {
   if (/^Key[A-Z]$/.test(c)) return c.slice(3);
   if (/^(Digit|Numpad)[0-9]$/.test(c)) return c.slice(-1);
   if (/^F([1-9]|1[0-9]|2[0-4])$/.test(c)) return c;
-  return CODIGO_A_NOMBRE[c] || null;
+  return globalThis.PIPJ_CODIGO_A_NOMBRE[c] || null;
 }
 
 function pintarAtajos() {

@@ -13,7 +13,9 @@ function guardarEstadoHost(parcial) {
   // En cola: "hola" y "estado" llegan seguidos y no deben pisarse.
   colaEstado = colaEstado.then(async () => {
     const { hostEstado = {} } = await chrome.storage.session.get('hostEstado');
-    await chrome.storage.session.set({ hostEstado: { ...hostEstado, ...parcial, ts: Date.now() } });
+    const estado = { ...hostEstado, ...parcial, ts: Date.now() };
+    await chrome.storage.session.set({ hostEstado: estado });
+    aPip({ cmd: 'apoyo', estado }); // la ventana abierta lo enseña en la chuleta
   }).catch(() => {});
   return colaEstado;
 }
@@ -29,7 +31,7 @@ function conectar() {
   try {
     p = chrome.runtime.connectNative(HOST);
   } catch (e) {
-    guardarEstadoHost({ conectado: false, error: String(e?.message || e), registrados: [], fallidos: [] });
+    guardarEstadoHost({ conectado: false, ajusta: false, error: String(e?.message || e), registrados: [], fallidos: [] });
     return;
   }
   puerto = p;
@@ -37,7 +39,7 @@ function conectar() {
   p.onDisconnect.addListener(() => {
     const err = chrome.runtime.lastError?.message || 'Desconectado';
     if (puerto === p) puerto = null;
-    guardarEstadoHost({ conectado: false, error: err, registrados: [], fallidos: [] });
+    guardarEstadoHost({ conectado: false, ajusta: false, error: err, registrados: [], fallidos: [] });
   });
   enviarConfig();
 }
@@ -49,19 +51,22 @@ async function enviarConfig() {
   for (const [accion, clave] of Object.entries(globalThis.PIPJ_ATAJOS_GLOBALES)) atajos[accion] = c[clave] || '';
   enviarHost({ type: 'config', atajos, tamanos: { tam1: c.tam1, tam2: c.tam2, tam3: c.tam3 } });
   const { pip } = await chrome.storage.session.get('pip');
-  if (pip) enviarHost({ type: 'pip-abierto', rect: pip.rect || null });
+  if (pip) enviarHost({ type: 'pip-abierto', rect: pip.rect || null, medidas: pip.medidas || null });
 }
 
 async function onHost(m) {
   switch (m?.type) {
     case 'hola':
-      guardarEstadoHost({ conectado: true, version: m.version, error: null });
+      guardarEstadoHost({ conectado: true, version: m.version, ajusta: !!m.ajusta, error: null });
       break;
     case 'estado':
       guardarEstadoHost({ registrados: m.registrados || [], fallidos: m.fallidos || [] });
       break;
     case 'atajo':
       aPip({ cmd: m.accion });
+      break;
+    case 'ajustado':
+      aPip({ cmd: 'ajustado', w: m.w, h: m.h });
       break;
     case 'escondido':
     case 'mostrado':
@@ -88,15 +93,25 @@ chrome.runtime.onMessage.addListener((m, sender, responder) => {
   const frameId = sender.frameId ?? 0;
   switch (m?.tipo) {
     case 'pip-abierto':
-      chrome.storage.session.set({ pip: { tabId, frameId, rect: m.rect || null, nativo: !!m.nativo } });
-      enviarHost({ type: 'pip-abierto', rect: m.rect || null });
+      chrome.storage.session.set({ pip: { tabId, frameId, rect: m.rect || null, medidas: m.medidas || null, nativo: !!m.nativo } });
+      enviarHost({ type: 'pip-abierto', rect: m.rect || null, medidas: m.medidas || null });
       break;
     case 'pip-rect':
       chrome.storage.session.get('pip').then(({ pip }) => {
-        if (pip && pip.tabId === tabId) chrome.storage.session.set({ pip: { ...pip, rect: m.rect } });
+        if (!pip || pip.tabId !== tabId) return;
+        chrome.storage.session.set({ pip: { ...pip, rect: m.rect, medidas: m.medidas || pip.medidas } });
+        enviarHost({ type: 'pip-rect', rect: m.rect, medidas: m.medidas || null });
       });
-      enviarHost({ type: 'pip-rect', rect: m.rect });
       break;
+    case 'pip-tamano':
+      chrome.storage.session.get('pip').then(({ pip }) => {
+        if (!pip || pip.tabId !== tabId) return;
+        enviarHost({ type: 'pip-tamano', w: m.w, h: m.h, marcoW: m.marcoW, marcoH: m.marcoH, mas: m.mas, ancla: m.ancla });
+      });
+      break;
+    case 'estado-apoyo':
+      chrome.storage.session.get('hostEstado').then(({ hostEstado }) => responder(hostEstado || {}));
+      return true; // responde luego
     case 'pip-cerrado':
       chrome.storage.session.get('pip').then(({ pip }) => {
         if (pip && pip.tabId === tabId && pip.frameId === frameId) {
