@@ -68,12 +68,12 @@ function miniatura(nombre) {
 }
 
 // Un directo: fuente por MediaSource con duración infinita.
-async function directo(nombre) {
-  const datos = await (await fetch(`videos/${nombre}.webm`)).arrayBuffer();
+async function directo() {
+  const datos = await (await fetch('videos/directo.webm')).arrayBuffer();
   const ms = new MediaSource();
   video.src = URL.createObjectURL(ms);
   await new Promise((r) => ms.addEventListener('sourceopen', r, { once: true }));
-  const sb = ms.addSourceBuffer('video/webm; codecs="vp8,opus"');
+  const sb = ms.addSourceBuffer('video/webm; codecs="vp8"');
   sb.appendBuffer(datos);
   await new Promise((r) => sb.addEventListener('updateend', r, { once: true }));
   ms.duration = Infinity;

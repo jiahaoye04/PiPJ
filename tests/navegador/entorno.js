@@ -108,7 +108,7 @@ async function abrir(e) {
 }
 
 async function cerrar(e) {
-  await e.ventana.keyboard.press('Alt+p');
+  await e.ventana.keyboard.press('Alt+p').catch(() => {}); // la ventana se va a mitad de la pulsación
   await hasta(() => e.web('!documentPictureInPicture.window'), 'la ventana se cierra');
   await espera(200);
 }
@@ -165,15 +165,14 @@ async function foto(e) {
 
 async function colores(e, puntos) {
   const png = await foto(e);
-  return e.fondo.evaluate(async ([b64, puntos]) => {
+  return e.fondo.evaluate(async ([b64, puntos, ancho]) => {
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
     const img = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
     const g = new OffscreenCanvas(img.width, img.height).getContext('2d');
     g.drawImage(img, 0, 0);
-    const { pip } = await chrome.storage.session.get('pip');
-    const k = pip?.escala || 1;
+    const k = img.width / ancho;
     return Object.fromEntries(Object.entries(puntos).map(([n, [x, y]]) => [n, [...g.getImageData(Math.round(x * k), Math.round(y * k), 1, 1).data]]));
-  }, [png, puntos]);
+  }, [png, puntos, await e.web('documentPictureInPicture.window.innerWidth')]);
 }
 
 async function captura(e, nombre) {
